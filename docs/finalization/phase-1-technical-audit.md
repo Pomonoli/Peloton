@@ -42,11 +42,11 @@ The initial audit stopped at repository-wide Go lint. The follow-up ran the full
 | Frontend unit tests and coverage | **Passed.** All 285 Vitest tests passed. Coverage was 98.04% statements, 95.27% branches, 98.00% functions, and 98.75% lines against the existing 95% thresholds. Svelte reported zero errors and warnings. |
 | Browser regression suites | **Passed.** Chromium exercised the rebuilt static bundle with fixture APIs across all six suites, covering Head-to-Head, heatmap and Territory, Peloton views, segment detail, recorded routes and planner, and ride comparisons with share-link navigation. |
 | Dependency, license, and secret audits | **Passed.** The Go vulnerability scan and both moderate-threshold npm audits reported zero vulnerabilities. The full npm tree previously reported 19 moderate findings from two advisories. License checks, dependency tidiness and usage checks, and redacted Git history and staged secret scans passed. |
+| Dependabot alert #2 (moderate) | **Fixed.** Manual verification on GitHub confirmed the alert concerns `minimatch` and is marked Fixed. The npm lockfile on `main` resolves `minimatch` to `11.0.9`, above the first patched version, `11.0.1`. [Dependabot alert #2](https://github.com/Pomonoli/Peloton/security/dependabot/2) |
 | Build | **Passed.** The quality gate rebuilt the Node and static SvelteKit bundles and the Go server. A separate `embedweb` build compiled and ran its `version` command. The initial audit built `docker/Dockerfile.core` and verified the image's `version` command and nonroot UID and GID 65532. Initial image ID `sha256:b6932f44aa789dca8dcb146ba4112c9b8e49f394a6dc43a9fc8c4a15050eaf2b`. |
 
-## Manual verification and later phases
+## Later phases
 
-- **Dependabot alert #2 (moderate).** The GitHub REST request `GET /repos/Pomonoli/Peloton/dependabot/alerts/2` returned HTTP 403 (`Resource not accessible by integration`). A maintainer with Dependabot alert read access must open the alert and record the ecosystem, package, manifest, development or runtime scope, GHSA or CVE, affected version range, first patched version, and current alert state. Compare those details to the resolved dependencies on `main` after GitHub reevaluates the updated lockfile. If the alert remains open and the affected version is present, update the affected dependency and rerun its audit and regression tests. Until those details are verified, the alert could describe a separate dependency and its runtime exposure is unknown. [Dependabot alert #2](https://github.com/Pomonoli/Peloton/security/dependabot/2)
 - Full-size self-hosted query plans, live provider interoperability with production credentials, and nginx or Caddy forwarding behavior remain unverified. Phase 2 can use representative historical GPS data to validate calculation changes. Phase 4 can measure queries, verify ingress forwarding and metrics access, and exercise provider failures under load.
 - The MapLibre code and worker remain the largest web assets. The existing builds warn about chunk size. Packaging and publication still reference the Cairn build-image namespace and are work for Phase 5.
 
@@ -57,5 +57,6 @@ The initial audit stopped at repository-wide Go lint. The follow-up ran the full
 - Leaderboard test stabilization [`f08b12d`](https://github.com/Pomonoli/Peloton/commit/f08b12dd6b2b57fd5e4b91d570bb8a6b0ffb2e4b)
 - Docker build isolation [`11b2ecd`](https://github.com/Pomonoli/Peloton/commit/11b2ecd654a74653a372abc045183094591e1985)
 - Follow-up starting point [`fde5e2d`](https://github.com/Pomonoli/Peloton/commit/fde5e2d7893a906c9de3b14ed7ecbc1770ba369e)
+- Validated follow-up changes [`e1561cf`](https://github.com/Pomonoli/Peloton/commit/e1561cf6328939979724735d624d16a1c3a4c2a1)
 
-**Technical quality gate PASS.** Phase 1 release sign-off is pending manual verification of Dependabot alert #2.
+**Phase 1 PASS.** The technical quality gate passed and the final Dependabot alert was verified as fixed.
