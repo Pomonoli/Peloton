@@ -99,15 +99,19 @@ func TestAPI_PelotonRiderViews(t *testing.T) {
 	if err := json.Unmarshal(ada.do(http.MethodGet, "/api/analysis?member=mira", nil, http.StatusOK), &analysis); err != nil {
 		t.Fatal(err)
 	}
-	if analysis.Coverage.Missing+analysis.Coverage.DurationEstimate != 4 || len(analysis.StressDays) != 3 {
+	// Cycling analysis excludes the generic workout, which still belongs
+	// in the overview and its own sport totals.
+	if analysis.Coverage.Missing != 1 || analysis.Coverage.DurationEstimate != 2 || len(analysis.StressDays) != 3 {
 		t.Fatalf("bad training data coverage: %+v", analysis)
 	}
 	old, sunday, mondayStress := analysis.StressDays[0], analysis.StressDays[1], analysis.StressDays[2]
 	if old.Total != 1 || old.Scored != 0 || old.TSS != nil ||
-		sunday.Date != monday.AddDate(0, 0, -1).Format(time.DateOnly) || sunday.Total != 1 ||
-		mondayStress.Date != monday.Format(time.DateOnly) || mondayStress.Total != 2 {
+		sunday.Date != monday.AddDate(0, 0, -1).Format(time.DateOnly) || sunday.Total != 1 || sunday.Scored != 1 ||
+		mondayStress.Date != monday.Format(time.DateOnly) || mondayStress.Total != 1 || mondayStress.Scored != 1 {
 		t.Fatalf("bad training stress days: %+v", analysis.StressDays)
 	}
+	assertTrainingValue(t, sunday.TSS, 49)
+	assertTrainingValue(t, mondayStress.TSS, 24.5)
 }
 
 func TestAPI_DirectionalSimilarRoutes(t *testing.T) {
