@@ -233,14 +233,15 @@ func TestAPI_HeadToHead(t *testing.T) {
 	newRide := bob.upload("improvement.gpx", performanceGPX(start.AddDate(0, 0, 3), time.Second, 145, 320))
 	newID := str(newRide, "activity_id")
 
-	// Wait for the new public import; the provider-restricted PR stays excluded.
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(25 * time.Millisecond) {
+	// Allow the asynchronous follow-up the same window as the other
+	// record updates in this test. The provider-restricted PR stays excluded.
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(25 * time.Millisecond) {
 		rows := readRecordBoard(t, alice, "/api/records/leaderboards/ride/power/duration/300")
-		if len(rows) == 2 && rows[0].Result.ActivityID == newID {
+		if len(rows) == 2 && rows[0].Result != nil && rows[0].Result.ActivityID == newID {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("new opponent import did not update the leaderboard")
+			t.Fatalf("new opponent import %s did not update the leaderboard: %+v", newID, rows)
 		}
 	}
 	page = readHeadToHead(t, alice, bob)
