@@ -153,5 +153,13 @@ func TestSegmentEffortCandidatesPrefilter(t *testing.T) {
 		!ranks[0].IsInstanceRecord || domain.Deref(ranks[0].AvgSpeedMps) != seg.DistanceM/90 {
 		t.Fatalf("live leaderboard after moderation: %+v, %v", ranks, err)
 	}
+	stats, err := segs.UserSegmentStats(ctx, other)
+	if err != nil || stats.Efforts != 3 || stats.PRs != 1 || stats.CRs != 1 {
+		t.Fatalf("segment summary after moderation: %+v, %v", stats, err)
+	}
+	summary, err := segs.ListUserSegmentsByEffortCount(ctx, other, "ride", 50, 0)
+	if err != nil || len(summary) != 1 || !summary[0].HasPR || !summary[0].HasCR {
+		t.Fatalf("segment list after moderation: %+v, %v", summary, err)
+	}
 	_ = segs.DeleteSegment(ctx, seg.ID)
 }

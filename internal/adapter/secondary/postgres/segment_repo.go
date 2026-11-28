@@ -734,6 +734,21 @@ func scanSegmentEffortRow(row rowScanner) (domain.SegmentEffort, error) {
 	}, nil
 }
 
+// Select the current community winner for the segment in the outer read.
+const segmentCurrentWinnerSQL = `
+	LEFT JOIN LATERAL (
+		SELECT e.user_id
+		FROM segment_efforts e
+		JOIN activities a ON a.id = e.activity_id
+		WHERE e.segment_id = s.id AND s.source <> 'strava_catalog'
+		  AND NOT a.hidden_by_admin AND NOT a.provider_restricted
+		  AND e.elapsed_s > 0 AND e.elapsed_s < 'Infinity'::float8
+		  AND ` + catalogEffortSQL + `
+		ORDER BY e.elapsed_s, e.start_time, e.id
+		LIMIT 1
+	) winner ON true
+`
+
 // ListUserSegmentsByEffortCount returns the viewer's segments (those they have
 // efforts on) ranked by effort count desc — the "most attempted" list for the
 // segments landing page. Aggregates per-segment: effort count, the viewer's
@@ -755,11 +770,12 @@ func (r *SegmentRepo) ListUserSegmentsByEffortCount(
 		        count(e.*)                       AS effort_count,
 		        min(e.elapsed_s)                 AS best_elapsed_s,
 		        max(e.start_time)                AS last_effort_at,
-		        (s.source = 'strava_catalog' OR bool_or(e.is_personal_record)) AS has_pr,
-		        bool_or(e.is_instance_record)    AS has_cr
+		        true                             AS has_pr,
+		        COALESCE(bool_or(winner.user_id = e.user_id), false) AS has_cr
 		   FROM segment_efforts e
 		   JOIN segments s ON s.id = e.segment_id
 		   JOIN activities a ON a.id = e.activity_id
+		   `+segmentCurrentWinnerSQL+`
 		  WHERE e.user_id = $1 AND a.deleted_at IS NULL AND `+catalogEffortSQL+communityReadSQL(ctx, "a.")+`
 		    AND ($2 = '' OR s.activity_type = $2)
 		  GROUP BY s.id
@@ -801,14 +817,14 @@ func (r *SegmentRepo) UserSegmentStats(ctx context.Context, userID domain.UserID
 		`SELECT
 		    count(DISTINCT e.segment_id)                                   AS segments,
 		    count(*)                                                       AS efforts,
-		    count(*) FILTER (WHERE s.source <> 'strava_catalog' AND e.is_personal_record)
-		    + count(DISTINCT e.segment_id) FILTER (WHERE s.source = 'strava_catalog') AS prs,
-		    count(*) FILTER (WHERE e.is_instance_record)                   AS crs,
+		    count(DISTINCT e.segment_id)                                   AS prs,
+		    count(DISTINCT e.segment_id) FILTER (WHERE winner.user_id = e.user_id) AS crs,
 		    count(DISTINCT e.segment_id) FILTER (WHERE s.source IN ('external', 'strava_catalog')) AS external,
 		    count(DISTINCT e.segment_id) FILTER (WHERE s.source = 'native')   AS native
 		   FROM segment_efforts e
 		   JOIN segments s ON s.id = e.segment_id
 		   JOIN activities a ON a.id = e.activity_id
+		   `+segmentCurrentWinnerSQL+`
 		  WHERE e.user_id = $1 AND a.deleted_at IS NULL AND `+catalogEffortSQL+communityReadSQL(ctx, "a."),
 		userID.UUID(),
 	).Scan(&st.Segments, &st.Efforts, &st.PRs, &st.CRs, &st.External, &st.Native)
