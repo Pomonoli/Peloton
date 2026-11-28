@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -129,28 +130,12 @@ func (h *SegmentHandlers) catalog(w http.ResponseWriter, r *http.Request) {
 	q := domain.CatalogSegmentQuery{
 		AttemptsFor: me, Name: query.Get("q"), Limit: limit, Offset: offset,
 	}
-	for _, value := range query["sort"] {
-		column, direction, hasDirection := strings.Cut(value, ":")
-		if !hasDirection && len(query["sort"]) == 1 {
-			// Preserve the original single-column query contract.
-			direction = "asc"
-			if query.Get("direction") == "desc" {
-				direction = "desc"
-			}
-			if !domain.CatalogSegmentSort(column).Valid() {
-				column = string(domain.CatalogSortName)
-			}
-		}
-		if direction != "asc" && direction != "desc" {
-			http.Error(w, "invalid segment sort direction", http.StatusBadRequest)
-			return
-		}
-		q.Order = append(q.Order, domain.CatalogSegmentOrder{Column: domain.CatalogSegmentSort(column), Descending: direction == "desc"})
+	order, ok := segmentCatalogOrder(query)
+	if !ok {
+		http.Error(w, "invalid segment sort direction", http.StatusBadRequest)
+		return
 	}
-
-	if len(q.Order) == 0 && query.Get("direction") == "desc" {
-		q.Order = []domain.CatalogSegmentOrder{{Column: domain.CatalogSortName, Descending: true}}
-	}
+	q.Order = order
 	if key := query.Get("member"); key != "" {
 		_, member, err := h.Auth.Members.Read(r.Context(), me, key)
 		if err != nil {
@@ -162,24 +147,12 @@ func (h *SegmentHandlers) catalog(w http.ResponseWriter, r *http.Request) {
 	if query.Get("mine") == "true" {
 		q.Member = &q.AttemptsFor
 	}
-	if query.Has("min_lon") || query.Has("min_lat") || query.Has("max_lon") || query.Has("max_lat") {
-		bounds := domain.CatalogSegmentBounds{}
-		for _, coord := range []struct {
-			key    string
-			result *float64
-		}{
-			{"min_lon", &bounds.MinLon}, {"min_lat", &bounds.MinLat},
-			{"max_lon", &bounds.MaxLon}, {"max_lat", &bounds.MaxLat},
-		} {
-			value, err := strconv.ParseFloat(query.Get(coord.key), 64)
-			if err != nil {
-				http.Error(w, "invalid segment map bounds", http.StatusBadRequest)
-				return
-			}
-			*coord.result = value
-		}
-		q.Bounds = &bounds
+	bounds, ok := segmentCatalogBounds(query)
+	if !ok {
+		http.Error(w, "invalid segment map bounds", http.StatusBadRequest)
+		return
 	}
+	q.Bounds = bounds
 	items, hasMore, err := h.Views.Catalog(r.Context(), q)
 	if err != nil {
 		h.Log.Error("load segment catalog", "error", err)
@@ -239,19 +212,8 @@ func (h *SegmentHandlers) detail(w http.ResponseWriter, r *http.Request) {
 		},
 		"efforts": segEffortsJSON(efforts),
 	}
-	if h.Details != nil && h.Access != nil {
-		if viewer, ok := port.CommunityViewer(ctx); ok {
-			for _, effort := range efforts[:min(len(efforts), 3)] {
-				_, access, err := h.Access.Visible(ctx, effort.ActivityID, &viewer)
-				if err != nil {
-					continue
-				}
-				if profile := h.Details.SegmentElevation(ctx, effort, access); len(profile) > 0 {
-					response["elevation_profile"] = profile
-					break
-				}
-			}
-		}
+	if profile := h.catalogElevation(ctx, efforts); len(profile) > 0 {
+		response["elevation_profile"] = profile
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
 	writeJSON(w, http.StatusOK, response)
@@ -277,30 +239,7 @@ func (h *SegmentHandlers) activityEfforts(w http.ResponseWriter, r *http.Request
 		writeActionError(w, err, "load failed")
 		return
 	}
-	out := make([]map[string]any, 0, len(rows))
-	records := make(map[domain.SegmentID]*domain.LeaderboardEntry)
-	for _, row := range rows {
-		item := segEffortRowJSON(row)
-		if row.Segment.Source == domain.SegmentSourceStravaCatalog {
-			record, ok := records[row.Segment.ID]
-			if !ok {
-				_, record, err = h.Views.Leaderboard(viewer.ActivityReadContext(r.Context()), act.UserID, row.Segment.ID, domain.LeaderboardQuery{Limit: 1})
-				if err != nil {
-					h.Log.Warn("load Local KOM position", "segment_id", row.Segment.ID, "error", err)
-				}
-				records[row.Segment.ID] = record
-			}
-			if record != nil {
-				isRecord := record.EffortID == row.Effort.ID
-				item["is_personal_record"] = isRecord
-				if isRecord {
-					item["local_kom_position"] = record.Rank
-					item["personal_rank"] = 1
-				}
-			}
-		}
-		out = append(out, item)
-	}
+	out := h.segmentEffortRows(viewer.ActivityReadContext(r.Context()), act.UserID, rows)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"efforts": out, "can_rescan": viewer.IsOwner && h.QueueRescan != nil && act.Type == domain.ActivityTypeRide,
 	})
@@ -717,4 +656,105 @@ func segLeaderboardJSON(entries []domain.LeaderboardEntry) []map[string]any {
 		})
 	}
 	return out
+}
+
+func segmentCatalogOrder(query url.Values) ([]domain.CatalogSegmentOrder, bool) {
+	var order []domain.CatalogSegmentOrder
+	for _, value := range query["sort"] {
+		column, direction, hasDirection := strings.Cut(value, ":")
+		if !hasDirection && len(query["sort"]) == 1 {
+			// Preserve the original single-column query contract.
+			direction = "asc"
+			if query.Get("direction") == "desc" {
+				direction = "desc"
+			}
+			if !domain.CatalogSegmentSort(column).Valid() {
+				column = string(domain.CatalogSortName)
+			}
+		}
+		if direction != "asc" && direction != "desc" {
+			return nil, false
+		}
+		order = append(order, domain.CatalogSegmentOrder{Column: domain.CatalogSegmentSort(column), Descending: direction == "desc"})
+	}
+
+	if len(order) == 0 && query.Get("direction") == "desc" {
+		order = []domain.CatalogSegmentOrder{{Column: domain.CatalogSortName, Descending: true}}
+	}
+	return order, true
+}
+
+func segmentCatalogBounds(query url.Values) (*domain.CatalogSegmentBounds, bool) {
+	if query.Has("min_lon") || query.Has("min_lat") || query.Has("max_lon") || query.Has("max_lat") {
+		bounds := domain.CatalogSegmentBounds{}
+		for _, coord := range []struct {
+			key    string
+			result *float64
+		}{
+			{"min_lon", &bounds.MinLon}, {"min_lat", &bounds.MinLat},
+			{"max_lon", &bounds.MaxLon}, {"max_lat", &bounds.MaxLat},
+		} {
+			value, err := strconv.ParseFloat(query.Get(coord.key), 64)
+			if err != nil {
+				return nil, false
+			}
+			*coord.result = value
+		}
+		return &bounds, true
+	}
+	return nil, true
+}
+
+func (h *SegmentHandlers) catalogElevation(ctx context.Context, efforts []domain.SegmentEffort) []view.ProfilePoint {
+	if h.Details == nil || h.Access == nil {
+		return nil
+	}
+	viewer, ok := port.CommunityViewer(ctx)
+	if !ok {
+		return nil
+	}
+	for _, effort := range efforts[:min(len(efforts), 3)] {
+		_, access, err := h.Access.Visible(ctx, effort.ActivityID, &viewer)
+		if err != nil {
+			continue
+		}
+		if profile := h.Details.SegmentElevation(ctx, effort, access); len(profile) > 0 {
+			return profile
+		}
+	}
+	return nil
+}
+
+func (h *SegmentHandlers) segmentEffortRows(ctx context.Context, owner domain.UserID, rows []view.EffortRow) []map[string]any {
+	out := make([]map[string]any, 0, len(rows))
+	records := make(map[domain.SegmentID]*domain.LeaderboardEntry)
+	for _, row := range rows {
+		item := segEffortRowJSON(row)
+		if row.Segment.Source == domain.SegmentSourceStravaCatalog {
+			record, ok := records[row.Segment.ID]
+			if !ok {
+				var err error
+				_, record, err = h.Views.Leaderboard(ctx, owner, row.Segment.ID, domain.LeaderboardQuery{Limit: 1})
+				if err != nil {
+					h.Log.Warn("load Local KOM position", "segment_id", row.Segment.ID, "error", err)
+				}
+				records[row.Segment.ID] = record
+			}
+			applyLocalKOMPosition(item, row.Effort.ID, record)
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+func applyLocalKOMPosition(item map[string]any, effortID domain.SegmentEffortID, record *domain.LeaderboardEntry) {
+	if record == nil {
+		return
+	}
+	isRecord := record.EffortID == effortID
+	item["is_personal_record"] = isRecord
+	if isRecord {
+		item["local_kom_position"] = record.Rank
+		item["personal_rank"] = 1
+	}
 }

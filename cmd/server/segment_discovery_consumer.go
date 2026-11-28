@@ -70,25 +70,7 @@ func runSegmentDiscovery(ctx context.Context, scan *segment.DiscoverSegments, ev
 	case pipeline.ChangeIngested:
 		return scanSource(ev.SourceID)
 	case pipeline.ChangeSegmentRescan:
-		act, err := scan.Activities.GetActivity(ctx, ev.ActivityID)
-		if errors.Is(err, domain.ErrNotFound) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if act.UserID != ev.UserID || act.IsDeleted() || act.Type != domain.ActivityTypeRide {
-			return nil
-		}
-		sources, err := scan.Activities.ListSourcesForActivity(ctx, act.ID)
-		if err != nil {
-			return err
-		}
-		for _, source := range sources {
-			if err := scanSource(source.ID); err != nil {
-				return err
-			}
-		}
+		return rescanActivitySources(ctx, scan, ev, scanSource)
 	}
 	return nil
 }
@@ -110,4 +92,27 @@ func runGarminSegmentBackfill(ctx context.Context, discovery *segment.DiscoverSe
 		case <-ticker.C:
 		}
 	}
+}
+
+func rescanActivitySources(ctx context.Context, scan *segment.DiscoverSegments, ev pipeline.ActivityChanged, scanSource func(domain.SourceID) error) error {
+	act, err := scan.Activities.GetActivity(ctx, ev.ActivityID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if act.UserID != ev.UserID || act.IsDeleted() || act.Type != domain.ActivityTypeRide {
+		return nil
+	}
+	sources, err := scan.Activities.ListSourcesForActivity(ctx, act.ID)
+	if err != nil {
+		return err
+	}
+	for _, source := range sources {
+		if err := scanSource(source.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }

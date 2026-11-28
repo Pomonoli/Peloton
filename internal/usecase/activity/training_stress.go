@@ -42,36 +42,19 @@ func (uc *RecomputeActivityFromSources) refreshTrainingStress(ctx context.Contex
 	winner, _ := act.MergeProvenance.Winner(domain.FieldGroupTrainingLoad)
 	previous := act.Summary.TSS
 	act.Summary.TSS, act.Summary.IntensityFactor = nil, nil
-	hasImported := false
-	foundWinner := false
-	var legacy *domain.ActivitySource
-	for _, src := range canonical {
-		if src.Status == domain.SourceStatusDetached {
-			continue
-		}
-		if src.ID == winner {
-			foundWinner = true
-			src.Parsed.ApplyTo(domain.FieldGroupTrainingLoad, act)
-			if domain.ValidTrainingStress(act.Summary.TSS) {
-				return nil
-			}
-		}
-		if domain.ValidTrainingStress(src.Parsed.Summary.TSS) {
-			hasImported = true
-			if legacy == nil && sameMetric(previous, src.Parsed.Summary.TSS) {
-				legacy = &src
-			}
-		}
+	located := locateImportedStress(act, canonical, winner, previous)
+	if located.retained {
+		return nil
 	}
-	if !foundWinner {
+	if !located.foundWinner {
 		delete(act.MergeProvenance, domain.FieldGroupTrainingLoad)
-		if legacy != nil {
+		if located.legacy != nil {
 			// Older rows may lack provenance for a valid imported score.
-			applyImportedTrainingStress(act, *legacy)
+			applyImportedTrainingStress(act, *located.legacy)
 			return nil
 		}
 	}
-	if hasImported {
+	if located.hasImported {
 		overrides, err := uc.loadFieldOverrides(ctx, act.ID)
 		if err != nil {
 			return err
@@ -124,4 +107,34 @@ func (uc *RecomputeActivityFromSources) RepairTrainingStress(ctx context.Context
 		return result, store.SaveActivityTrainingStress(ctx, act)
 	}
 	return result, nil
+}
+
+type importedStress struct {
+	foundWinner, hasImported, retained bool
+	legacy                             *domain.ActivitySource
+}
+
+func locateImportedStress(act *domain.Activity, canonical []domain.ActivitySource, winner domain.SourceID, previous *float64) importedStress {
+	hasImported := false
+	foundWinner := false
+	var legacy *domain.ActivitySource
+	for _, src := range canonical {
+		if src.Status == domain.SourceStatusDetached {
+			continue
+		}
+		if src.ID == winner {
+			foundWinner = true
+			src.Parsed.ApplyTo(domain.FieldGroupTrainingLoad, act)
+			if domain.ValidTrainingStress(act.Summary.TSS) {
+				return importedStress{retained: true}
+			}
+		}
+		if domain.ValidTrainingStress(src.Parsed.Summary.TSS) {
+			hasImported = true
+			if legacy == nil && sameMetric(previous, src.Parsed.Summary.TSS) {
+				legacy = &src
+			}
+		}
+	}
+	return importedStress{foundWinner: foundWinner, hasImported: hasImported, legacy: legacy}
 }

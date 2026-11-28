@@ -46,22 +46,7 @@ func (b TimingBackfill) Execute(ctx context.Context) (int, error) {
 			if ctx.Err() != nil {
 				return updated, errors.Join(append(failures, ctx.Err())...)
 			}
-			var changed bool
-			err := b.Tx.InTx(ctx, func(ctx context.Context) error {
-				act, err := b.Activities.GetActivity(ctx, id)
-				if errors.Is(err, domain.ErrNotFound) {
-					return nil
-				}
-				if err != nil {
-					return err
-				}
-				if err := b.Tx.LockUser(ctx, act.UserID); err != nil {
-					return err
-				}
-				riders[act.UserID] = true
-				changed, err = b.Recompute.refreshActivityTiming(ctx, b.Activities, b.Streams, b.Overrides, b.Archive, id)
-				return err
-			})
+			changed, err := b.refreshActivity(ctx, id, riders)
 			if err != nil {
 				failures = append(failures, fmt.Errorf("backfill activity %s: %w", id, err))
 			} else if changed {
@@ -73,6 +58,30 @@ func (b TimingBackfill) Execute(ctx context.Context) (int, error) {
 		}
 		after = ids[len(ids)-1]
 	}
+	return updated, errors.Join(b.refreshTotals(ctx, riders, failures)...)
+}
+
+func (b TimingBackfill) refreshActivity(ctx context.Context, id domain.ActivityID, riders map[domain.UserID]bool) (bool, error) {
+	var changed bool
+	err := b.Tx.InTx(ctx, func(ctx context.Context) error {
+		act, err := b.Activities.GetActivity(ctx, id)
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := b.Tx.LockUser(ctx, act.UserID); err != nil {
+			return err
+		}
+		riders[act.UserID] = true
+		changed, err = b.Recompute.refreshActivityTiming(ctx, b.Activities, b.Streams, b.Overrides, b.Archive, id)
+		return err
+	})
+	return changed, err
+}
+
+func (b TimingBackfill) refreshTotals(ctx context.Context, riders map[domain.UserID]bool, failures []error) []error {
 	for rider := range riders {
 		if err := b.RebuildTrainingLoad(ctx, rider); err != nil {
 			failures = append(failures, fmt.Errorf("rebuild training load for %s: %w", rider, err))
@@ -82,7 +91,7 @@ func (b TimingBackfill) Execute(ctx context.Context) (int, error) {
 	// repair gear totals after it has already committed the activity updates.
 	owners, err := b.Gear.ListUserIDsWithGear(ctx)
 	if err != nil {
-		return updated, errors.Join(append(failures, err)...)
+		return append(failures, err)
 	}
 	for _, owner := range owners {
 		err := b.Tx.InTx(ctx, func(ctx context.Context) error {
@@ -95,5 +104,5 @@ func (b TimingBackfill) Execute(ctx context.Context) (int, error) {
 			failures = append(failures, fmt.Errorf("refresh gear totals for %s: %w", owner, err))
 		}
 	}
-	return updated, errors.Join(failures...)
+	return failures
 }

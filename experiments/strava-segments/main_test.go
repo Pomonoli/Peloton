@@ -1,8 +1,11 @@
 package main
 
 import (
+	"io"
 	"math"
+	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -56,6 +59,32 @@ func TestParsePublicSegment(t *testing.T) {
 	}
 	if _, err := readCache(path); err == nil {
 		t.Fatal("accepted expired definitions")
+	}
+}
+
+func TestOpenLocalInputThroughSymlink(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cache.json")
+	if err := os.WriteFile(path, []byte("catalog"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "cache-link.json")
+	if err := os.Symlink(path, link); err != nil {
+		if runtime.GOOS == "windows" && os.IsPermission(err) {
+			t.Skip("symlink creation requires permissions on this Windows host")
+		}
+		t.Fatal(err)
+	}
+	file, err := openLocalInput(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := file.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if got, err := io.ReadAll(file); err != nil || string(got) != "catalog" {
+		t.Fatalf("read through symlink: got %q, %v", got, err)
 	}
 }
 

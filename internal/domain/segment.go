@@ -170,15 +170,7 @@ func (s *Segment) validateSourceShape() error {
 			return ErrSegmentInvalidCatalog
 		}
 	case SegmentSourceExternal:
-		if s.ExternalID == nil || s.ExternalAccountID == nil {
-			return ErrSegmentExternalMissingExternal
-		}
-		if s.OwnerUserID != nil {
-			return ErrSegmentExternalUnexpectedOwner
-		}
-		if s.Scope != SegmentScopePrivate {
-			return ErrSegmentExternalScopeNotPrivate
-		}
+		return s.validateExternalSource()
 	case SegmentSourceNative:
 		if s.OwnerUserID == nil {
 			return ErrSegmentNativeMissingOwner
@@ -186,6 +178,19 @@ func (s *Segment) validateSourceShape() error {
 		if s.ExternalID != nil || s.ExternalAccountID != nil {
 			return ErrSegmentNativeUnexpectedExternal
 		}
+	}
+	return nil
+}
+
+func (s *Segment) validateExternalSource() error {
+	if s.ExternalID == nil || s.ExternalAccountID == nil {
+		return ErrSegmentExternalMissingExternal
+	}
+	if s.OwnerUserID != nil {
+		return ErrSegmentExternalUnexpectedOwner
+	}
+	if s.Scope != SegmentScopePrivate {
+		return ErrSegmentExternalScopeNotPrivate
 	}
 	return nil
 }

@@ -37,12 +37,7 @@ func (p *Processor) ProcessOne(ctx context.Context) (bool, error) {
 			return err
 		}
 		if job.Activity == (domain.ActivityID{}) {
-			route, err := p.Repo.Orphan(ctx)
-			if err != nil || route == (domain.RecordedRouteID{}) {
-				return err
-			}
-			worked = true
-			_, err = newClustering(p.Repo).repair(ctx, route)
+			worked, err = p.repairOrphan(ctx)
 			return err
 		}
 		worked = true
@@ -148,4 +143,13 @@ func (p *Processor) Run(ctx context.Context, log *slog.Logger) {
 			timer.Stop()
 		}
 	}
+}
+
+func (p *Processor) repairOrphan(ctx context.Context) (bool, error) {
+	route, err := p.Repo.Orphan(ctx)
+	if err != nil || route == (domain.RecordedRouteID{}) {
+		return false, err
+	}
+	_, err = newClustering(p.Repo).repair(ctx, route)
+	return true, err
 }

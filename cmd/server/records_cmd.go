@@ -77,162 +77,212 @@ type recordRebuildResult struct {
 	activities, restored, rematched, stressRepaired int
 }
 
-func recomputeHistoricalRecords(ctx context.Context, pool *pgxpool.Pool, blobs port.BlobStore, cyclingOnly bool) (recordRebuildResult, error) {
+type recordRebuilder struct {
+	activities *postgres.ActivityRepo
+	streams    *postgres.StreamRepo
+	overrides  *postgres.ClassificationOverrideRepo
+	gear       *postgres.GearRepo
+	tx         *postgres.TxManager
+	stress     *activity.RecomputeActivityFromSources
+	load       *trainingload.ComputeTrainingLoadForUser
+	records    *postgres.BestEffortRepo
+	compute    *besteffort.ComputeBestEffortsForSource
+	matcher    *segment.MatchSegmentsForActivity
+	blobs      port.BlobStore
+
+	riders   map[domain.UserID]bool
+	failures []error
+	result   recordRebuildResult
+}
+
+func newRecordRebuilder(pool *pgxpool.Pool, blobs port.BlobStore) *recordRebuilder {
 	activities := postgres.NewActivityRepo(pool)
 	streams := postgres.NewStreamRepo(pool)
-	store := postgres.NewMaintenanceRepo(pool)
-	overrides := postgres.NewClassificationOverrideRepo(pool)
-	gear := postgres.NewGearRepo(pool)
 	tx := postgres.NewTxManager(pool)
-	stress := historicalStressRepair(pool, activities, tx)
-	load := trainingload.NewComputeTrainingLoadForUser(activities, postgres.NewMetricRepo(pool), tx, nil, nil)
 	records := postgres.NewBestEffortRepo(pool)
 	segments := postgres.NewSegmentRepo(pool)
 	compute := besteffort.NewComputeBestEffortsForSource(activities, streams, records, tx, nil, nil)
 	compute.Customs = postgres.NewCustomBestEffortRepo(pool)
 	matcher := segment.NewMatchSegmentsForActivity(activities, streams, segments, tx,
 		segmentrank.NewComputeSegmentRanks(segments, tx), nil, nil, domain.MatchTolerances{}, nil)
+	return &recordRebuilder{
+		activities: activities, streams: streams, tx: tx, records: records, compute: compute, matcher: matcher, blobs: blobs,
+		overrides: postgres.NewClassificationOverrideRepo(pool), gear: postgres.NewGearRepo(pool),
+		stress: historicalStressRepair(pool, activities, tx),
+		load:   trainingload.NewComputeTrainingLoadForUser(activities, postgres.NewMetricRepo(pool), tx, nil, nil),
+		riders: make(map[domain.UserID]bool),
+	}
+}
 
-	const pageSize = 100
+func recomputeHistoricalRecords(ctx context.Context, pool *pgxpool.Pool, blobs port.BlobStore, cyclingOnly bool) (recordRebuildResult, error) {
+	rebuild := newRecordRebuilder(pool, blobs)
+	store := postgres.NewMaintenanceRepo(pool)
 	list := store.ListCyclingActivityIDs
 	if !cyclingOnly {
 		list = func(ctx context.Context, after domain.ActivityID, limit int) ([]domain.ActivityID, error) {
 			return store.ListActivityIDs(ctx, nil, after, limit)
 		}
 	}
+	const pageSize = 100
 	var after domain.ActivityID
-	var failures []error
-	var result recordRebuildResult
-	riders := make(map[domain.UserID]bool)
 	for {
 		ids, err := list(ctx, after, pageSize)
 		if err != nil {
-			return result, errors.Join(append(failures, err)...)
+			return rebuild.result, errors.Join(append(rebuild.failures, err)...)
 		}
 		for _, id := range ids {
-			if ctx.Err() != nil {
-				return result, errors.Join(append(failures, ctx.Err())...)
+			if err := ctx.Err(); err != nil {
+				return rebuild.result, errors.Join(append(rebuild.failures, err)...)
 			}
-			var recovered, rematch []domain.SourceID
-			var owner domain.UserID
-			var repaired bool
-			err := tx.InTx(ctx, func(ctx context.Context) error {
-				act, err := activities.GetActivity(ctx, id)
-				if errors.Is(err, domain.ErrNotFound) {
-					return nil
-				}
-				if err != nil {
-					return err
-				}
-				if err := tx.LockUser(ctx, act.UserID); err != nil {
-					return err
-				}
-				act, err = activities.GetActivity(ctx, id)
-				if errors.Is(err, domain.ErrNotFound) || (err == nil && act.IsDeleted()) {
-					return nil
-				}
-				if err != nil {
-					return err
-				}
-				owner = act.UserID
-				sources, err := activities.ListSourcesForActivity(ctx, id)
-				if err != nil {
-					return err
-				}
-				for _, src := range sources {
-					if src.Status == domain.SourceStatusDetached {
-						continue
-					}
-					if blobs != nil && src.RawBlobID != "" {
-						if err := records.LockBestEffortSource(ctx, src.ID); err != nil {
-							return err
-						}
-						restored, err := restoreRecordStream(ctx, blobs, streams, src)
-						if err != nil {
-							failures = append(failures, err)
-							continue
-						}
-						if restored {
-							recovered = append(recovered, src.ID)
-							if !src.Parsed.HasStream {
-								src.Parsed.HasStream = true
-								if err := activities.SaveSource(ctx, src); err != nil {
-									return err
-								}
-							}
-							if act.PrimaryStreamSourceID == nil {
-								act.PrimaryStreamSourceID = &src.ID
-								if err := activities.SaveActivity(ctx, act); err != nil {
-									return err
-								}
-							}
-						}
-					}
-					if err := compute.Recalculate(ctx, src.ID); err != nil {
-						return err
-					}
-					if act.Type == domain.ActivityTypeRide {
-						_, _, gps, err := streams.FirstGeoPoint(ctx, src.ID)
-						if err != nil {
-							return err
-						}
-						if gps {
-							rematch = append(rematch, src.ID)
-						}
-					}
-				}
-				if _, err := activity.RefreshCyclingSummary(ctx, activities, streams, activities, overrides, id); err != nil {
-					return err
-				}
-				repair, err := stress.RepairTrainingStress(ctx, activities, id)
-				repaired = repair.Changed
-				return err
-			})
-			if err != nil {
-				failures = append(failures, fmt.Errorf("recompute activity %s: %w", id, err))
-				continue
-			}
-			result.activities++
-			if owner != (domain.UserID{}) {
-				riders[owner] = true
-			}
-			if repaired {
-				result.stressRepaired++
-			}
-			for _, source := range recovered {
-				result.restored++
-				if err := streams.RefreshAggregates(ctx, source); err != nil {
-					failures = append(failures, err)
-				}
-			}
-			for _, source := range rematch {
-				if _, err := matcher.Execute(ctx, segment.Input{ActivitySourceID: source}); err != nil {
-					failures = append(failures, err)
-					continue
-				}
-				result.rematched++
-			}
+			rebuild.rebuildActivity(ctx, id)
 		}
 		if len(ids) < pageSize {
-			for rider := range riders {
-				if _, err := load.Rebuild(ctx, rider); err != nil {
-					failures = append(failures, fmt.Errorf("rebuild training load for %s: %w", rider, err))
-				}
-			}
-			if err := records.DeleteDetachedCyclingEfforts(ctx); err != nil {
-				failures = append(failures, err)
-			}
-			owners, err := gear.ListUserIDsWithGear(ctx)
-			if err != nil {
-				return result, errors.Join(append(failures, err)...)
-			}
-			for _, owner := range owners {
-				if err := gear.RecomputeTotalsForUser(ctx, owner); err != nil {
-					failures = append(failures, fmt.Errorf("rebuild gear totals for %s: %w", owner, err))
-				}
-			}
-			return result, errors.Join(failures...)
+			err := rebuild.finish(ctx)
+			return rebuild.result, err
 		}
 		after = ids[len(ids)-1]
 	}
+}
+
+type rebuiltActivity struct {
+	owner              domain.UserID
+	recovered, rematch []domain.SourceID
+	repaired           bool
+}
+
+func (r *recordRebuilder) rebuildActivity(ctx context.Context, id domain.ActivityID) {
+	var outcome rebuiltActivity
+	err := r.tx.InTx(ctx, func(ctx context.Context) error {
+		return r.rebuildActivityInTx(ctx, id, &outcome)
+	})
+	if err != nil {
+		r.failures = append(r.failures, fmt.Errorf("recompute activity %s: %w", id, err))
+		return
+	}
+	r.result.activities++
+	if outcome.owner != (domain.UserID{}) {
+		r.riders[outcome.owner] = true
+	}
+	if outcome.repaired {
+		r.result.stressRepaired++
+	}
+	for _, source := range outcome.recovered {
+		r.result.restored++
+		if err := r.streams.RefreshAggregates(ctx, source); err != nil {
+			r.failures = append(r.failures, err)
+		}
+	}
+	for _, source := range outcome.rematch {
+		if _, err := r.matcher.Execute(ctx, segment.Input{ActivitySourceID: source}); err != nil {
+			r.failures = append(r.failures, err)
+			continue
+		}
+		r.result.rematched++
+	}
+}
+
+func (r *recordRebuilder) rebuildActivityInTx(ctx context.Context, id domain.ActivityID, outcome *rebuiltActivity) error {
+	act, err := r.activities.GetActivity(ctx, id)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := r.tx.LockUser(ctx, act.UserID); err != nil {
+		return err
+	}
+	act, err = r.activities.GetActivity(ctx, id)
+	if errors.Is(err, domain.ErrNotFound) || (err == nil && act.IsDeleted()) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	outcome.owner = act.UserID
+	sources, err := r.activities.ListSourcesForActivity(ctx, id)
+	if err != nil {
+		return err
+	}
+	for _, src := range sources {
+		if err := r.rebuildSource(ctx, &act, src, outcome); err != nil {
+			return err
+		}
+	}
+	if _, err := activity.RefreshCyclingSummary(ctx, r.activities, r.streams, r.activities, r.overrides, id); err != nil {
+		return err
+	}
+	repair, err := r.stress.RepairTrainingStress(ctx, r.activities, id)
+	outcome.repaired = repair.Changed
+	return err
+}
+
+func (r *recordRebuilder) rebuildSource(ctx context.Context, act *domain.Activity, src domain.ActivitySource, outcome *rebuiltActivity) error {
+	if src.Status == domain.SourceStatusDetached {
+		return nil
+	}
+	if r.blobs != nil && src.RawBlobID != "" {
+		skip, err := r.recoverSource(ctx, act, src, outcome)
+		if err != nil || skip {
+			return err
+		}
+	}
+	if err := r.compute.Recalculate(ctx, src.ID); err != nil {
+		return err
+	}
+	if act.Type != domain.ActivityTypeRide {
+		return nil
+	}
+	_, _, gps, err := r.streams.FirstGeoPoint(ctx, src.ID)
+	if err == nil && gps {
+		outcome.rematch = append(outcome.rematch, src.ID)
+	}
+	return err
+}
+
+func (r *recordRebuilder) recoverSource(ctx context.Context, act *domain.Activity, src domain.ActivitySource, outcome *rebuiltActivity) (skip bool, err error) {
+	if err := r.records.LockBestEffortSource(ctx, src.ID); err != nil {
+		return false, err
+	}
+	restored, err := restoreRecordStream(ctx, r.blobs, r.streams, src)
+	if err != nil {
+		r.failures = append(r.failures, err)
+		return true, nil
+	}
+	if !restored {
+		return false, nil
+	}
+	outcome.recovered = append(outcome.recovered, src.ID)
+	if !src.Parsed.HasStream {
+		src.Parsed.HasStream = true
+		if err := r.activities.SaveSource(ctx, src); err != nil {
+			return false, err
+		}
+	}
+	if act.PrimaryStreamSourceID == nil {
+		act.PrimaryStreamSourceID = &src.ID
+		return false, r.activities.SaveActivity(ctx, *act)
+	}
+	return false, nil
+}
+
+func (r *recordRebuilder) finish(ctx context.Context) error {
+	for rider := range r.riders {
+		if _, err := r.load.Rebuild(ctx, rider); err != nil {
+			r.failures = append(r.failures, fmt.Errorf("rebuild training load for %s: %w", rider, err))
+		}
+	}
+	if err := r.records.DeleteDetachedCyclingEfforts(ctx); err != nil {
+		r.failures = append(r.failures, err)
+	}
+	owners, err := r.gear.ListUserIDsWithGear(ctx)
+	if err != nil {
+		return errors.Join(append(r.failures, err)...)
+	}
+	for _, owner := range owners {
+		if err := r.gear.RecomputeTotalsForUser(ctx, owner); err != nil {
+			r.failures = append(r.failures, fmt.Errorf("rebuild gear totals for %s: %w", owner, err))
+		}
+	}
+	return errors.Join(r.failures...)
 }

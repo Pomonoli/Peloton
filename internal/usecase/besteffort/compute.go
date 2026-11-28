@@ -160,59 +160,77 @@ func (uc *ComputeBestEffortsForSource) Recalculate(ctx context.Context, id domai
 }
 
 func (uc *ComputeBestEffortsForSource) replaceEfforts(ctx context.Context, id domain.SourceID, notify bool) (Result, error) {
-	var res Result
-	var act domain.Activity
-	var before []domain.PersonalRecord
+	var replacement effortReplacement
 	err := uc.withSourceLock(ctx, id, func(ctx context.Context) error {
-		src, err := uc.activities.GetSource(ctx, id)
-		if errors.Is(err, domain.ErrNotFound) && !notify {
-			return nil // a maintenance scan can race a source deletion
-		}
-		if err != nil {
-			return fmt.Errorf("load source: %w", err)
-		}
-		act, err = uc.activities.GetActivity(ctx, src.ActivityID)
-		if err != nil {
-			return fmt.Errorf("load activity: %w", err)
-		}
-		if act.IsDeleted() || src.Status == domain.SourceStatusDetached {
-			return nil
-		}
-		stream, err := uc.streams.QueryStream(ctx, domain.StreamQuery{ActivitySourceID: id, Resolution: domain.StreamResolutionRaw})
-		if err != nil {
-			return fmt.Errorf("read stream: %w", err)
-		}
-		res.NoStream = len(stream.Samples) == 0
-		var efforts []domain.BestEffort
-		if !res.NoStream {
-			windows, err := uc.windowsFor(ctx, act)
-			if err != nil {
-				return err
-			}
-			efforts = uc.computeAll(act, src, stream.Samples, windows)
-			res.EffortsCount = len(efforts)
-			if notify {
-				// Only feeds live events. A lookup error inside this transaction
-				// would also prevent the write, so propagate it for retry.
-				before, err = uc.bestEfforts.ListPersonalRecords(ctx, act.UserID)
-				if err != nil {
-					return err
-				}
-			}
-		}
-		if err := uc.bestEfforts.DeleteForSource(ctx, id); err != nil {
-			return err
-		}
-		return uc.bestEfforts.SaveEfforts(ctx, efforts)
+		var err error
+		replacement, err = uc.replaceLockedEfforts(ctx, id, notify)
+		return err
 	})
 	if err != nil {
 		return Result{}, fmt.Errorf("replace efforts for %s: %w", id, err)
 	}
-	if notify && res.EffortsCount > 0 {
-		after, _ := uc.bestEfforts.ListPersonalRecords(ctx, act.UserID)
-		res.NewRecords = newRecords(before, after, act.ID)
+	if notify && replacement.result.EffortsCount > 0 {
+		after, _ := uc.bestEfforts.ListPersonalRecords(ctx, replacement.activity.UserID)
+		replacement.result.NewRecords = newRecords(replacement.previous, after, replacement.activity.ID)
 	}
-	return res, nil
+	return replacement.result, nil
+}
+
+type effortReplacement struct {
+	result   Result
+	activity domain.Activity
+	previous []domain.PersonalRecord
+}
+
+func (uc *ComputeBestEffortsForSource) replaceLockedEfforts(ctx context.Context, id domain.SourceID, notify bool) (effortReplacement, error) {
+	src, err := uc.activities.GetSource(ctx, id)
+	if errors.Is(err, domain.ErrNotFound) && !notify {
+		return effortReplacement{}, nil // a maintenance scan can race a source deletion
+	}
+	if err != nil {
+		return effortReplacement{}, fmt.Errorf("load source: %w", err)
+	}
+	act, err := uc.activities.GetActivity(ctx, src.ActivityID)
+	if err != nil {
+		return effortReplacement{}, fmt.Errorf("load activity: %w", err)
+	}
+	if act.IsDeleted() || src.Status == domain.SourceStatusDetached {
+		return effortReplacement{}, nil
+	}
+	efforts, noStream, err := uc.computeSourceEfforts(ctx, act, src, id)
+	if err != nil {
+		return effortReplacement{}, err
+	}
+	replacement := effortReplacement{
+		result:   Result{NoStream: noStream, EffortsCount: len(efforts)},
+		activity: act,
+	}
+	if notify && !noStream {
+		// Only feeds live events. Propagate a lookup error for retry.
+		replacement.previous, err = uc.bestEfforts.ListPersonalRecords(ctx, act.UserID)
+		if err != nil {
+			return effortReplacement{}, err
+		}
+	}
+	if err := uc.bestEfforts.DeleteForSource(ctx, id); err != nil {
+		return effortReplacement{}, err
+	}
+	return replacement, uc.bestEfforts.SaveEfforts(ctx, efforts)
+}
+
+func (uc *ComputeBestEffortsForSource) computeSourceEfforts(ctx context.Context, act domain.Activity, src domain.ActivitySource, id domain.SourceID) ([]domain.BestEffort, bool, error) {
+	stream, err := uc.streams.QueryStream(ctx, domain.StreamQuery{ActivitySourceID: id, Resolution: domain.StreamResolutionRaw})
+	if err != nil {
+		return nil, false, fmt.Errorf("read stream: %w", err)
+	}
+	if len(stream.Samples) == 0 {
+		return nil, true, nil
+	}
+	windows, err := uc.windowsFor(ctx, act)
+	if err != nil {
+		return nil, false, err
+	}
+	return uc.computeAll(act, src, stream.Samples, windows), false, nil
 }
 
 func (uc *ComputeBestEffortsForSource) withSourceLock(ctx context.Context, id domain.SourceID, run func(context.Context) error) error {

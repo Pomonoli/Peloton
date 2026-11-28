@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/opencairn-org/cairn-core/internal/domain"
@@ -33,7 +32,7 @@ func runViewport(activity, responsePath string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	file, err := os.Open(responsePath)
+	file, err := openLocalInput(responsePath)
 	if err != nil {
 		return err
 	}
@@ -85,11 +84,7 @@ func parseViewport(data []byte) ([]definition, int, error) {
 		if err != nil || len(points) < 2 || !row.hasEndpoints(points) {
 			continue
 		}
-		valid := true
-		for _, point := range points {
-			valid = valid && validPoint(point)
-		}
-		if !valid {
+		if !validViewportPoints(points) {
 			continue
 		}
 		out = append(out, definition{
@@ -113,4 +108,13 @@ func (r viewportRow) hasEndpoints(points []domain.GeoPoint) bool {
 	return validPoint(start) && validPoint(end) &&
 		domain.HaversineMeters(start, points[0]) <= endpointToleranceM &&
 		domain.HaversineMeters(end, points[len(points)-1]) <= endpointToleranceM
+}
+
+func validViewportPoints(points []domain.GeoPoint) bool {
+	for _, point := range points {
+		if !validPoint(point) {
+			return false
+		}
+	}
+	return true
 }

@@ -154,15 +154,8 @@ func (uc *IngestActivityFromWorker) Execute(ctx context.Context, in IngestInput)
 	}
 	var result IngestResult
 	err := uc.tx.InTx(ctx, func(ctx context.Context) error {
-		if uc.lock != nil {
-			if err := uc.lock.LockUser(ctx, in.UserID); err != nil {
-				return err
-			}
-		}
-		if in.BeforeWrite != nil {
-			if err := in.BeforeWrite(ctx); err != nil {
-				return err
-			}
+		if err := uc.prepareIngestWrite(ctx, in); err != nil {
+			return err
 		}
 		existing, err := uc.activities.FindOwnedSourceByExternalID(
 			ctx, in.UserID, in.Provider, in.ExternalAccountID, in.ExternalID,
@@ -287,17 +280,8 @@ func (uc *IngestActivityFromWorker) handleCreateNew(
 		applyCyclingMaxSpeed(&merged, motion)
 	}
 	merged.RecalculateAverageSpeed()
-	var athlete port.AthleteProfileRepo
-	if uc.recompute != nil {
-		athlete = uc.recompute.athlete
-	}
-	if err := estimateTrainingStress(ctx, &merged, athlete); err != nil {
+	if err := uc.finishInitialMerge(ctx, &merged, src, resolver); err != nil {
 		return err
-	}
-	if uc.recompute != nil {
-		if err := uc.recompute.assignGear(ctx, &merged, nil, []domain.ActivitySource{src}, nil, resolver); err != nil {
-			return fmt.Errorf("initial gear: %w", err)
-		}
 	}
 	if err := merged.Validate(); err != nil {
 		return fmt.Errorf("initial activity invalid: %w", err)
@@ -431,6 +415,34 @@ func validateIngestInput(in IngestInput) error {
 	}
 	if in.Payload.ElapsedDuration <= 0 {
 		return fmt.Errorf("ingest: payload elapsed_duration must be positive")
+	}
+	return nil
+}
+
+func (uc *IngestActivityFromWorker) prepareIngestWrite(ctx context.Context, in IngestInput) error {
+	if uc.lock != nil {
+		if err := uc.lock.LockUser(ctx, in.UserID); err != nil {
+			return err
+		}
+	}
+	if in.BeforeWrite != nil {
+		return in.BeforeWrite(ctx)
+	}
+	return nil
+}
+
+func (uc *IngestActivityFromWorker) finishInitialMerge(ctx context.Context, merged *domain.Activity, src domain.ActivitySource, resolver domain.PolicyResolver) error {
+	var athlete port.AthleteProfileRepo
+	if uc.recompute != nil {
+		athlete = uc.recompute.athlete
+	}
+	if err := estimateTrainingStress(ctx, merged, athlete); err != nil {
+		return err
+	}
+	if uc.recompute != nil {
+		if err := uc.recompute.assignGear(ctx, merged, nil, []domain.ActivitySource{src}, nil, resolver); err != nil {
+			return fmt.Errorf("initial gear: %w", err)
+		}
 	}
 	return nil
 }

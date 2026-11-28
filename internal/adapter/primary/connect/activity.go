@@ -487,14 +487,7 @@ func (s *ActivityServer) GetActivityStream(
 		}
 	}
 
-	if len(viewer.Zones) > 0 {
-		for i := range stream.Samples {
-			sample := &stream.Samples[i]
-			if sample.Latitude != nil && sample.Longitude != nil && domain.PointInAnyZone(viewer.Zones, *sample.Latitude, *sample.Longitude) {
-				sample.Latitude, sample.Longitude, sample.AltitudeM, sample.Grade = nil, nil, nil, nil
-			}
-		}
-	}
+	maskStreamZones(stream.Samples, viewer.Zones)
 	// The repository treats Channels as advisory; enforce the subset here.
 	return &v1.GetActivityStreamResponse{
 		Stream: streamToProto(stream.KeepChannels(channels)),
@@ -606,5 +599,16 @@ func chooseResolution(maxHz float64) domain.StreamResolution {
 func reverseActivities(xs []*v1.Activity) {
 	for i, j := 0, len(xs)-1; i < j; i, j = i+1, j-1 {
 		xs[i], xs[j] = xs[j], xs[i]
+	}
+}
+
+func maskStreamZones(samples []domain.StreamSample, zones []domain.PrivacyZone) {
+	if len(zones) > 0 {
+		for i := range samples {
+			sample := &samples[i]
+			if sample.Latitude != nil && sample.Longitude != nil && domain.PointInAnyZone(zones, *sample.Latitude, *sample.Longitude) {
+				sample.Latitude, sample.Longitude, sample.AltitudeM, sample.Grade = nil, nil, nil, nil
+			}
+		}
 	}
 }

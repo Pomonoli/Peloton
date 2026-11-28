@@ -117,7 +117,7 @@ func readActivity(filename string) ([]domain.StreamSample, error) {
 	if extension != ".fit" && extension != ".gpx" {
 		return nil, errors.New("provide a .fit or .gpx file with -activity")
 	}
-	file, err := os.Open(filename)
+	file, err := openLocalInput(filename)
 	if err != nil {
 		return nil, err
 	}
@@ -141,26 +141,12 @@ func readActivity(filename string) ([]domain.StreamSample, error) {
 		return nil, errors.New("activity must contain original sample timestamps")
 	}
 	samples := protoconv.ActivityStreamSamplesFromProto(stream, payload.GetStartTime().AsTime())
-	numGPS := 0
-	for i, sample := range samples {
-		if _, ok := gps(sample); ok {
-			numGPS++
-		} else {
-			samples[i].Latitude, samples[i].Longitude = nil, nil
-		}
-		if i > 0 && sample.Timestamp.Before(samples[i-1].Timestamp) {
-			return nil, errors.New("activity timestamps must be in recorded order")
-		}
-	}
-	if numGPS < 2 {
-		return nil, errors.New("activity needs at least two timestamped GPS points")
-	}
-	return samples, nil
+	return validateActivitySamples(samples)
 }
 
 func readCache(path string) (catalog, error) {
 	var data catalog
-	file, err := os.Open(path)
+	file, err := openLocalInput(path)
 	if err != nil {
 		return data, err
 	}
@@ -195,4 +181,33 @@ func writeCache(path string, data catalog) error {
 		return errors.Join(writeErr, closeErr)
 	}
 	return os.Rename(file.Name(), path)
+}
+
+func validateActivitySamples(samples []domain.StreamSample) ([]domain.StreamSample, error) {
+	numGPS := 0
+	for i, sample := range samples {
+		if _, ok := gps(sample); ok {
+			numGPS++
+		} else {
+			samples[i].Latitude, samples[i].Longitude = nil, nil
+		}
+		if i > 0 && sample.Timestamp.Before(samples[i-1].Timestamp) {
+			return nil, errors.New("activity timestamps must be in recorded order")
+		}
+	}
+	if numGPS < 2 {
+		return nil, errors.New("activity needs at least two timestamped GPS points")
+	}
+	return samples, nil
+}
+
+func openLocalInput(path string) (*os.File, error) {
+	// Local flags may refer to symlinks. Resolve the requested file before
+	// opening it relative to its directory so a replacement symlink cannot
+	// send the open outside that directory.
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return nil, err
+	}
+	return os.OpenInRoot(filepath.Dir(resolved), filepath.Base(resolved))
 }

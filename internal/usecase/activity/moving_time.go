@@ -49,30 +49,7 @@ func applyMovingTime(ctx context.Context, act *domain.Activity, sources []domain
 		if source.ID != winner || !needsGPSMovingTime(act, source) {
 			continue
 		}
-		if archive != nil {
-			moving, found, err := archive.FITMovingTime(ctx, source)
-			if err != nil {
-				return err
-			}
-			if found {
-				act.MovingDuration = min(moving, act.ElapsedDuration).Truncate(time.Second)
-				return nil
-			}
-		}
-		samples, err := load(source.ID)
-		if err != nil {
-			return err
-		}
-		if !applyGPSMovingTime(act, samples) && archive != nil {
-			moving, found, err := archive.GPXMovingTime(ctx, source)
-			if err != nil {
-				return err
-			}
-			if found {
-				act.MovingDuration = min(moving, act.ElapsedDuration).Truncate(time.Second)
-			}
-		}
-		return nil
+		return applySourceMovingTime(ctx, act, source, load, archive)
 	}
 	return nil
 }
@@ -100,17 +77,8 @@ func (uc *RecomputeActivityFromSources) refreshActivityTiming(ctx context.Contex
 	if err != nil {
 		return false, err
 	}
-	if canEstimateMovingTime(&act) && !act.ProviderRestricted {
-		overlay, err := loadClassificationOverride(ctx, overrides, id)
-		if err != nil {
-			return false, err
-		}
-		if overlay.MovingDuration == nil {
-			canonical, _ := domain.CanonicalSources(sources)
-			if err := applyMovingTime(ctx, &act, canonical, newSummaryStreamReader(ctx, streams), archive); err != nil {
-				return false, err
-			}
-		}
+	if err := refreshCanonicalMovingTime(ctx, &act, streams, overrides, archive, sources); err != nil {
+		return false, err
 	}
 	act.RecalculateAverageSpeed()
 	if err := uc.refreshTrainingStress(ctx, &act, sources); err != nil {
@@ -126,4 +94,47 @@ func (uc *RecomputeActivityFromSources) refreshActivityTiming(ctx context.Contex
 		return false, err
 	}
 	return true, nil
+}
+
+func applySourceMovingTime(ctx context.Context, act *domain.Activity, source domain.ActivitySource, load summaryStreamReader, archive port.ActivityTimingArchive) error {
+	if archive != nil {
+		moving, found, err := archive.FITMovingTime(ctx, source)
+		if err != nil {
+			return err
+		}
+		if found {
+			act.MovingDuration = min(moving, act.ElapsedDuration).Truncate(time.Second)
+			return nil
+		}
+	}
+	samples, err := load(source.ID)
+	if err != nil {
+		return err
+	}
+	if !applyGPSMovingTime(act, samples) && archive != nil {
+		moving, found, err := archive.GPXMovingTime(ctx, source)
+		if err != nil {
+			return err
+		}
+		if found {
+			act.MovingDuration = min(moving, act.ElapsedDuration).Truncate(time.Second)
+		}
+	}
+	return nil
+}
+
+func refreshCanonicalMovingTime(ctx context.Context, act *domain.Activity, streams port.StreamRepo, overrides port.ClassificationOverrideRepo, archive port.ActivityTimingArchive, sources []domain.ActivitySource) error {
+	if canEstimateMovingTime(act) && !act.ProviderRestricted {
+		overlay, err := loadClassificationOverride(ctx, overrides, act.ID)
+		if err != nil {
+			return err
+		}
+		if overlay.MovingDuration == nil {
+			canonical, _ := domain.CanonicalSources(sources)
+			if err := applyMovingTime(ctx, act, canonical, newSummaryStreamReader(ctx, streams), archive); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

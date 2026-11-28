@@ -88,7 +88,7 @@ func (r *PerformanceHeatmapRepo) HeatmapContributors(ctx context.Context, member
 	tile := cell.Key.Tile(cell.Level)
 	conditions, args := activityFilterConds(member, filter, "")
 	tileArgs := fmt.Sprintf("t.level=$%d AND t.tile_x=$%d AND t.tile_y=$%d", len(args)+1, len(args)+2, len(args)+3)
-	args = append(args, int16(cell.Level), int16(tile.X), int16(tile.Y))
+	args = append(args, int(cell.Level), tile.X, tile.Y)
 	rows, err := dbtx(ctx, r.pool).Query(ctx, `
 		WITH matching AS (
 			SELECT id FROM activities WHERE `+strings.Join(conditions, " AND ")+communityReadSQL(ctx, "")+`
@@ -136,16 +136,22 @@ func heatmapTilePassages(raw []byte, key heatmap.Key) (uint32, error) {
 	for lo < hi {
 		mid := lo + (hi-lo)/2
 		b := raw[mid*heatmapBinSize:]
-		order := cmp.Or(cmp.Compare(b[8], key.Axis),
-			cmp.Compare(int32(binary.LittleEndian.Uint32(b)), key.Along),
-			cmp.Compare(int32(binary.LittleEndian.Uint32(b[4:])), key.Across))
+		var entry struct {
+			Key      heatmap.Key
+			Passages uint32
+		}
+		if _, err := binary.Decode(b, binary.LittleEndian, &entry); err != nil {
+			return 0, err
+		}
+		order := cmp.Or(cmp.Compare(entry.Key.Axis, key.Axis),
+			cmp.Compare(entry.Key.Along, key.Along), cmp.Compare(entry.Key.Across, key.Across))
 		switch {
 		case order < 0:
 			lo = mid + 1
 		case order > 0:
 			hi = mid
 		default:
-			return binary.LittleEndian.Uint32(b[9:]), nil
+			return entry.Passages, nil
 		}
 	}
 	return 0, nil
@@ -206,63 +212,77 @@ func (r *PerformanceHeatmapRepo) SaveHeatmapBins(ctx context.Context, activity p
 	}
 	return NewTxManager(r.pool).InTx(ctx, func(ctx context.Context) error {
 		tx, _ := txFromCtx(ctx)
-		var id uuid.UUID
-		err := tx.QueryRow(ctx, `SELECT id FROM activities WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, activity.ID.UUID()).Scan(&id)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		var current string
-		err = tx.QueryRow(ctx, `SELECT `+heatmapSignatureSQL+heatmapSourcesSQL+` WHERE a.id=$1 GROUP BY p.id`, id).Scan(&current)
+		current, err := lockedHeatmapSignature(ctx, tx, activity.ID)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && current != activity.Version) {
-			// The use case re-reads readiness after the batch, including any newer version.
+			// The use case checks readiness again after the batch.
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `INSERT INTO performance_heatmap_cache(activity_id,signature,has_track) VALUES ($1,$2,$3)
-			ON CONFLICT (activity_id) DO UPDATE SET signature=EXCLUDED.signature,has_track=EXCLUDED.has_track
-			WHERE performance_heatmap_cache.signature <> EXCLUDED.signature`, id, current, len(tiles) > 0)
-		if err != nil {
+		id := activity.ID.UUID()
+		changed, err := updateHeatmapCache(ctx, tx, id, current, len(tiles) > 0)
+		if err != nil || !changed {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			// A concurrent request can already have cached this version. Verify
-			// that before treating a skipped write as a success.
-			var ready bool
-			err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM performance_heatmap_cache
-				WHERE activity_id=$1 AND signature=$2)`, id, current).Scan(&ready)
-			if err != nil {
-				return err
-			}
-			if !ready {
-				return fmt.Errorf("heatmap cache write skipped for activity %s", id)
-			}
-			return nil
-		}
-		if _, err = tx.Exec(ctx, `DELETE FROM performance_heatmap_tiles WHERE activity_id=$1`, id); err != nil {
-			return err
-		}
-		rows := make([][]any, 0, len(tiles))
-		for key, group := range tiles {
-			payload, err := binary.Append(make([]byte, 0, len(group)*heatmapBinSize), binary.LittleEndian, group)
-			if err != nil {
-				return err
-			}
-			rows = append(rows, []any{id, int16(key.level), int16(key.tile.X), int16(key.tile.Y), payload})
-		}
-		written, err := tx.CopyFrom(ctx, pgx.Identifier{"performance_heatmap_tiles"}, []string{"activity_id", "level", "tile_x", "tile_y", "bins"}, pgx.CopyFromRows(rows))
-		if err != nil {
-			return err
-		}
-		if written != int64(len(rows)) {
-			return fmt.Errorf("heatmap cache wrote %d of %d tiles for activity %s", written, len(rows), id)
-		}
-		return nil
+		return writeHeatmapTiles(ctx, tx, id, tiles)
 	})
+}
+
+func lockedHeatmapSignature(ctx context.Context, tx pgx.Tx, activityID domain.ActivityID) (string, error) {
+	var id uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT id FROM activities WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, activityID.UUID()).Scan(&id)
+	if err != nil {
+		return "", err
+	}
+	var current string
+	err = tx.QueryRow(ctx, `SELECT `+heatmapSignatureSQL+heatmapSourcesSQL+` WHERE a.id=$1 GROUP BY p.id`, id).Scan(&current)
+	return current, err
+}
+
+func updateHeatmapCache(ctx context.Context, tx pgx.Tx, id uuid.UUID, current string, hasTrack bool) (bool, error) {
+	tag, err := tx.Exec(ctx, `INSERT INTO performance_heatmap_cache(activity_id,signature,has_track) VALUES ($1,$2,$3)
+		ON CONFLICT (activity_id) DO UPDATE SET signature=EXCLUDED.signature,has_track=EXCLUDED.has_track
+		WHERE performance_heatmap_cache.signature <> EXCLUDED.signature`, id, current, hasTrack)
+	if err != nil {
+		return false, err
+	}
+	if tag.RowsAffected() > 0 {
+		return true, nil
+	}
+	// A concurrent request can already have cached this version.
+	var ready bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM performance_heatmap_cache
+		WHERE activity_id=$1 AND signature=$2)`, id, current).Scan(&ready)
+	if err != nil {
+		return false, err
+	}
+	if !ready {
+		return false, fmt.Errorf("heatmap cache write skipped for activity %s", id)
+	}
+	return false, nil
+}
+
+func writeHeatmapTiles(ctx context.Context, tx pgx.Tx, id uuid.UUID, tiles map[heatmapTileKey][]heatmap.Bin) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM performance_heatmap_tiles WHERE activity_id=$1`, id); err != nil {
+		return err
+	}
+	rows := make([][]any, 0, len(tiles))
+	for key, group := range tiles {
+		payload, err := binary.Append(make([]byte, 0, len(group)*heatmapBinSize), binary.LittleEndian, group)
+		if err != nil {
+			return err
+		}
+		rows = append(rows, []any{id, int(key.level), key.tile.X, key.tile.Y, payload})
+	}
+	written, err := tx.CopyFrom(ctx, pgx.Identifier{"performance_heatmap_tiles"}, []string{"activity_id", "level", "tile_x", "tile_y", "bins"}, pgx.CopyFromRows(rows))
+	if err != nil {
+		return err
+	}
+	if written != int64(len(rows)) {
+		return fmt.Errorf("heatmap cache wrote %d of %d tiles for activity %s", written, len(rows), id)
+	}
+	return nil
 }
 
 var heatmapBinSize = binary.Size(heatmap.Bin{})
@@ -287,25 +307,8 @@ func (r *PerformanceHeatmapRepo) VisitHeatmapBins(ctx context.Context, member do
 			return err
 		}
 	}
-	args := []any{ids, versions, member.UUID(), int16(viewport.Level)}
-	filter := ""
-	if b := viewport.Bounds; b != nil {
-		low, high := heatmap.TileAt(heatmap.Project(b.MinLon, b.MinLat)), heatmap.TileAt(heatmap.Project(b.MaxLon, b.MaxLat))
-		// A cell may straddle a tile boundary. Read the adjacent tiles too,
-		// so lines and their full cumulative sums don't flicker at seams.
-		args = append(args, int16(max(0, low.Y-1)), int16(min(heatmap.TileCount-1, high.Y+1)))
-		filter = " AND t.tile_y BETWEEN $5 AND $6"
-		width := high.X - low.X + 1
-		if b.MinLon > b.MaxLon {
-			width += heatmap.TileCount
-		}
-		if width < heatmap.TileCount-2 {
-			west, east := (low.X+heatmap.TileCount-1)%heatmap.TileCount, (high.X+1)%heatmap.TileCount
-			args = append(args, int16(west), int16(east))
-			filter += ` AND (($7::smallint <= $8::smallint AND t.tile_x BETWEEN $7 AND $8)
-				OR ($7 > $8 AND (t.tile_x >= $7 OR t.tile_x <= $8)))`
-		}
-	}
+	args := []any{ids, versions, member.UUID(), int(viewport.Level)}
+	filter, args := heatmapViewportSQL(viewport.Bounds, args)
 	rows, err := dbtx(ctx, r.pool).Query(ctx, `SELECT t.bins
 		FROM unnest($1::uuid[], $2::text[]) f(id,signature)
 		JOIN activities a ON a.id=f.id AND a.user_id=$3 AND a.deleted_at IS NULL AND a.type='ride'
@@ -316,6 +319,10 @@ func (r *PerformanceHeatmapRepo) VisitHeatmapBins(ctx context.Context, member do
 		return fmt.Errorf("read heatmap tiles: %w", err)
 	}
 	defer rows.Close()
+	return visitHeatmapTiles(rows, viewport.Level, zones, visit)
+}
+
+func visitHeatmapTiles(rows pgx.Rows, level heatmap.Level, zones []domain.PrivacyZone, visit func(heatmap.Bin)) error {
 	for rows.Next() {
 		var raw []byte
 		if err := rows.Scan(&raw); err != nil {
@@ -329,10 +336,32 @@ func (r *PerformanceHeatmapRepo) VisitHeatmapBins(ctx context.Context, member do
 			return err
 		}
 		for _, bin := range bins {
-			if !bin.Key.IntersectsPrivacyZone(viewport.Level, zones) {
+			if !bin.Key.IntersectsPrivacyZone(level, zones) {
 				visit(bin)
 			}
 		}
 	}
 	return rows.Err()
+}
+
+func heatmapViewportSQL(bounds *domain.CatalogSegmentBounds, args []any) (string, []any) {
+	filter := ""
+	if b := bounds; b != nil {
+		low, high := heatmap.TileAt(heatmap.Project(b.MinLon, b.MinLat)), heatmap.TileAt(heatmap.Project(b.MaxLon, b.MaxLat))
+		// A cell may straddle a tile boundary. Read the adjacent tiles too,
+		// so lines and their full cumulative sums don't flicker at seams.
+		args = append(args, max(0, low.Y-1), min(heatmap.TileCount-1, high.Y+1))
+		filter = " AND t.tile_y BETWEEN $5 AND $6"
+		width := high.X - low.X + 1
+		if b.MinLon > b.MaxLon {
+			width += heatmap.TileCount
+		}
+		if width < heatmap.TileCount-2 {
+			west, east := (low.X+heatmap.TileCount-1)%heatmap.TileCount, (high.X+1)%heatmap.TileCount
+			args = append(args, west, east)
+			filter += ` AND (($7::smallint <= $8::smallint AND t.tile_x BETWEEN $7 AND $8)
+				OR ($7 > $8 AND (t.tile_x >= $7 OR t.tile_x <= $8)))`
+		}
+	}
+	return filter, args
 }

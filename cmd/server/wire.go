@@ -317,20 +317,7 @@ func newApp(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config, logger 
 		return nil, err
 	}
 
-	// OIDC login use case. Constructed only when at least one provider is
-	// configured; the HTTP layer gates route registration on OIDCLogin being
-	// non-nil.
-	if len(oidcProviders) > 0 {
-		app.OIDCLogin = authuc.NewOIDCLogin(
-			oidcProviders,
-			app.LinkedIdentities,
-			app.Sessions,
-			app.Users,
-			cfg.Auth.SessionTTL,
-			cfg.HTTP.PublicBaseURL,
-			oidcadapter.New(),
-		)
-	}
+	wireOIDCLogin(app, cfg)
 
 	if err := wireAppBlobStore(ctx, app, cfg, logger); err != nil {
 		return nil, err
@@ -584,26 +571,7 @@ func wireAppIngestUseCases(app *App, pool *pgxpool.Pool, logger *slog.Logger) {
 		Reimporter: newSourceReimporter(app, logger), Activities: app.Activities, Events: app.ActivityEvents,
 	}
 	wireBestEfforts(app)
-	app.ComputeSegmentRanks = segmentrank.NewComputeSegmentRanks(app.Segments, app.Tx)
-	app.MatchSegments = segment.NewMatchSegmentsForActivity(
-		app.Activities,
-		app.Streams,
-		app.Segments,
-		app.Tx,
-		app.ComputeSegmentRanks,
-		nil,                      // default time.Now
-		nil,                      // default uuid.NewV7
-		domain.MatchTolerances{}, // zero → DefaultMatchTolerances
-		nil,                      // default slog.Default
-	)
-	wireSegmentWriters(app)
-	app.ComputeTrainingLoad = trainingload.NewComputeTrainingLoadForUser(
-		app.Activities,
-		app.Metrics,
-		app.Tx,
-		nil, // default time.Now
-		nil, // default uuid.NewV7
-	)
+	wireAppDerivedActivityUseCases(app)
 }
 
 // wireSegmentWriters builds native authoring and provider segment ingest.
@@ -1146,4 +1114,45 @@ func wireUserViews(app *App) {
 	}
 	app.QuotaViews = quota.NewPolicy(app.Activities, quotas, app.QuotaMaxActivities)
 
+}
+
+func wireOIDCLogin(app *App, cfg *config.Config) {
+	oidcProviders := app.OIDCProviders
+	// OIDC login use case. Constructed only when at least one provider is
+	// configured; the HTTP layer gates route registration on OIDCLogin being
+	// non-nil.
+	if len(oidcProviders) > 0 {
+		app.OIDCLogin = authuc.NewOIDCLogin(
+			oidcProviders,
+			app.LinkedIdentities,
+			app.Sessions,
+			app.Users,
+			cfg.Auth.SessionTTL,
+			cfg.HTTP.PublicBaseURL,
+			oidcadapter.New(),
+		)
+	}
+}
+
+func wireAppDerivedActivityUseCases(app *App) {
+	app.ComputeSegmentRanks = segmentrank.NewComputeSegmentRanks(app.Segments, app.Tx)
+	app.MatchSegments = segment.NewMatchSegmentsForActivity(
+		app.Activities,
+		app.Streams,
+		app.Segments,
+		app.Tx,
+		app.ComputeSegmentRanks,
+		nil,                      // default time.Now
+		nil,                      // default uuid.NewV7
+		domain.MatchTolerances{}, // zero → DefaultMatchTolerances
+		nil,                      // default slog.Default
+	)
+	wireSegmentWriters(app)
+	app.ComputeTrainingLoad = trainingload.NewComputeTrainingLoadForUser(
+		app.Activities,
+		app.Metrics,
+		app.Tx,
+		nil, // default time.Now
+		nil, // default uuid.NewV7
+	)
 }

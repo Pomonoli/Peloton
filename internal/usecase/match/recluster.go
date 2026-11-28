@@ -162,14 +162,7 @@ func (uc *ReclusterBucket) reclusterInTx(ctx context.Context, userID domain.User
 	}
 	clustered := dmatch.ClusterBucket(bucket.mrecs, mc, uc.opts)
 	result.Conflicts = len(clustered.Conflicts)
-	for _, cf := range clustered.Conflicts {
-		uc.logger.Warn("recluster: same-provider conflict (not merged)",
-			"provider", cf.Provider, "a", cf.AID, "b", cf.BID, "score", cf.Score)
-		if uc.events != nil {
-			uc.events.Publish(domain.NewAdminEvent(domain.AdminEventProviderConflict, domain.AuditWarn, "admin.provider_conflict_detected").
-				AboutUser(userID).With("provider", cf.Provider).With("source_a", cf.AID).With("source_b", cf.BID).With("score", fmt.Sprintf("%.2f", cf.Score)))
-		}
-	}
+	uc.reportConflicts(userID, clustered.Conflicts)
 	if err := uc.reclusterSuggestDuplicates(ctx, userID, clustered.Conflicts, cons); err != nil {
 		return err
 	}
@@ -256,23 +249,8 @@ func (uc *ReclusterBucket) loadRideRoutes(ctx context.Context, records []dmatch.
 			if !dmatch.RideImportPair(a, b) || !dmatch.RideImportCandidate(a, b) {
 				continue
 			}
-			for _, k := range [...]int{i, j} {
-				if loaded[k] {
-					continue
-				}
-				sid, err := parseSourceID(records[k].ID)
-				if err != nil {
-					return err
-				}
-				stream, err := uc.streams.QueryStream(ctx, domain.StreamQuery{
-					ActivitySourceID: sid, Resolution: domain.StreamResolutionRaw,
-					Channels: []domain.StreamChannel{domain.StreamChannelLatitude, domain.StreamChannelLongitude},
-				})
-				if err != nil {
-					return fmt.Errorf("load route for matching %s: %w", sid, err)
-				}
-				records[k].Route = dmatch.RideRouteFromStream(stream.Samples)
-				loaded[k] = true
+			if err := uc.loadPairRoutes(ctx, records, loaded, i, j); err != nil {
+				return err
 			}
 		}
 	}
@@ -444,4 +422,37 @@ func parseSourceID(s string) (domain.SourceID, error) {
 		return domain.SourceID{}, fmt.Errorf("parse source id %q: %w", s, err)
 	}
 	return domain.SourceID(u), nil
+}
+
+func (uc *ReclusterBucket) reportConflicts(userID domain.UserID, conflicts []dmatch.Conflict) {
+	for _, cf := range conflicts {
+		uc.logger.Warn("recluster: same-provider conflict (not merged)",
+			"provider", cf.Provider, "a", cf.AID, "b", cf.BID, "score", cf.Score)
+		if uc.events != nil {
+			uc.events.Publish(domain.NewAdminEvent(domain.AdminEventProviderConflict, domain.AuditWarn, "admin.provider_conflict_detected").
+				AboutUser(userID).With("provider", cf.Provider).With("source_a", cf.AID).With("source_b", cf.BID).With("score", fmt.Sprintf("%.2f", cf.Score)))
+		}
+	}
+}
+
+func (uc *ReclusterBucket) loadPairRoutes(ctx context.Context, records []dmatch.Record, loaded map[int]bool, i, j int) error {
+	for _, k := range [...]int{i, j} {
+		if loaded[k] {
+			continue
+		}
+		sid, err := parseSourceID(records[k].ID)
+		if err != nil {
+			return err
+		}
+		stream, err := uc.streams.QueryStream(ctx, domain.StreamQuery{
+			ActivitySourceID: sid, Resolution: domain.StreamResolutionRaw,
+			Channels: []domain.StreamChannel{domain.StreamChannelLatitude, domain.StreamChannelLongitude},
+		})
+		if err != nil {
+			return fmt.Errorf("load route for matching %s: %w", sid, err)
+		}
+		records[k].Route = dmatch.RideRouteFromStream(stream.Samples)
+		loaded[k] = true
+	}
+	return nil
 }

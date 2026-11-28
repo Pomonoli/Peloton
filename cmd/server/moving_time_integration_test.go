@@ -38,7 +38,7 @@ func TestAPI_ActivityMovingTimeBackfill(t *testing.T) {
 	var metres float64
 	for i := range 401 {
 		// Two traffic lights and a longer stop during a 23.4 km/h ride.
-		if i > 0 && !(i > 80 && i <= 95) && !(i > 150 && i <= 165) && !(i > 250 && i <= 310) {
+		if i > 0 && (i <= 80 || i > 95) && (i <= 150 || i > 165) && (i <= 250 || i > 310) {
 			metres += 6.5
 		}
 		fmt.Fprintf(&gpx, `<trkpt lat="%.8f" lon="4.4"><time>%s</time></trkpt>`,

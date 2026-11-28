@@ -23,65 +23,16 @@ func (uc *ComputeBestEffortsForSource) computeCycling(
 		origin = firstRecordingTime(samples)
 	}
 	validated := domain.ValidateCyclingStream(samples)
+	e := cyclingEffortInput{act: act, src: src, windows: windows, now: now, origin: origin}
 	best := make([]domain.BestEffort, len(windows))
 	verified := make([]domain.BestEffort, len(windows))
-	validated.Sections(func(validatedSectionStart, end int) {
-		section := samples[validatedSectionStart:end]
-		points := motionPoints(validated.Legs[validatedSectionStart:end])
-		for i, w := range windows {
-			var effort domain.BestEffort
-			var ok bool
-			switch w.Metric {
-			case domain.BestEffortMetricSpeed, domain.BestEffortMetricPace:
-				effort, ok = uc.cyclingMotionEffort(act, src, section[0].Timestamp, points, w, now, nil)
-			}
-			if ok && betterCyclingEffort(effort, best[i]) {
-				effort.StartOffset = int(effort.Timestamp.Sub(origin).Seconds())
-				best[i] = effort
-			}
-		}
-		for start := 0; start < len(section); {
-			for start < len(section) && !verifiedElevation(section[start]) {
-				start++
-			}
-			if start == len(section) {
-				break
-			}
-			end := start + 1
-			for end < len(section) && verifiedElevation(section[end]) &&
-				validated.Legs[validatedSectionStart+end].HasGPS {
-				end++
-			}
-			if end-start >= 2 {
-				local := make([]cyclingPoint, end-start)
-				for i := range local {
-					local[i] = cyclingPoint{points[start+i].seconds - points[start].seconds, points[start+i].metres - points[start].metres}
-				}
-				profile := newDownhillProfile(section[start:end], local)
-				for i, w := range windows {
-					if w.Metric != domain.BestEffortMetricSpeed && w.Metric != domain.BestEffortMetricPace {
-						continue
-					}
-					effort, ok := uc.cyclingMotionEffort(act, src, section[start].Timestamp, local, w, now, &profile)
-					if ok && betterCyclingEffort(effort, verified[i]) {
-						effort.DownhillExcluded = true
-						effort.StartOffset = int(effort.Timestamp.Sub(origin).Seconds())
-						verified[i] = effort
-					}
-				}
-			}
-			start = end
-		}
+	validated.Sections(func(start, end int) {
+		section, legs := samples[start:end], validated.Legs[start:end]
+		points := motionPoints(legs)
+		uc.cyclingSectionEfforts(e, section[0].Timestamp, points, nil, best)
+		uc.cyclingVerifiedEfforts(e, section, legs, points, verified)
 	})
-	for i, w := range windows {
-		if w.Kind != domain.BestEffortWindowDuration || w.Metric == domain.BestEffortMetricSpeed {
-			continue
-		}
-		if effort, ok := uc.timedSensorEffort(act, src, samples, w, now); ok {
-			effort.StartOffset = int(effort.Timestamp.Sub(origin).Seconds())
-			best[i] = effort
-		}
-	}
+	uc.cyclingSensorEfforts(e, samples, best)
 	var out []domain.BestEffort
 	for _, effort := range append(best, verified...) {
 		if effort.WindowValue > 0 {
@@ -89,6 +40,60 @@ func (uc *ComputeBestEffortsForSource) computeCycling(
 		}
 	}
 	return out
+}
+
+type cyclingEffortInput struct {
+	act         domain.Activity
+	src         domain.ActivitySource
+	windows     []windowSpec
+	now, origin time.Time
+}
+
+func (uc *ComputeBestEffortsForSource) cyclingSectionEfforts(e cyclingEffortInput, start time.Time, points []cyclingPoint, profile *downhillProfile, best []domain.BestEffort) {
+	for i, w := range e.windows {
+		effort, ok := uc.cyclingMotionEffort(e.act, e.src, start, points, w, e.now, profile)
+		if ok && betterCyclingEffort(effort, best[i]) {
+			effort.DownhillExcluded = profile != nil
+			effort.StartOffset = int(effort.Timestamp.Sub(e.origin).Seconds())
+			best[i] = effort
+		}
+	}
+}
+
+func (uc *ComputeBestEffortsForSource) cyclingVerifiedEfforts(e cyclingEffortInput, samples []domain.StreamSample, legs []domain.CyclingLeg, points []cyclingPoint, best []domain.BestEffort) {
+	for start := 0; start < len(samples); {
+		for start < len(samples) && !verifiedElevation(samples[start]) {
+			start++
+		}
+		if start == len(samples) {
+			break
+		}
+		end := start + 1
+		for end < len(samples) && verifiedElevation(samples[end]) && legs[end].HasGPS {
+			end++
+		}
+		if end-start >= 2 {
+			local := make([]cyclingPoint, end-start)
+			for i := range local {
+				local[i] = cyclingPoint{points[start+i].seconds - points[start].seconds, points[start+i].metres - points[start].metres}
+			}
+			profile := newDownhillProfile(samples[start:end], local)
+			uc.cyclingSectionEfforts(e, samples[start].Timestamp, local, &profile, best)
+		}
+		start = end
+	}
+}
+
+func (uc *ComputeBestEffortsForSource) cyclingSensorEfforts(e cyclingEffortInput, samples []domain.StreamSample, best []domain.BestEffort) {
+	for i, w := range e.windows {
+		if w.Kind != domain.BestEffortWindowDuration || w.Metric == domain.BestEffortMetricSpeed {
+			continue
+		}
+		if effort, ok := uc.timedSensorEffort(e.act, e.src, samples, w, e.now); ok {
+			effort.StartOffset = int(effort.Timestamp.Sub(e.origin).Seconds())
+			best[i] = effort
+		}
+	}
 }
 
 func motionPoints(legs []domain.CyclingLeg) []cyclingPoint {
@@ -148,43 +153,49 @@ func fastestCyclingWindow(points []cyclingPoint, width float64, byDistance bool)
 	if (byDistance && last.metres < width) || (!byDistance && last.seconds < width) {
 		return 0, 0, 0
 	}
-	for _, direction := range []int{1, -1} {
-		index, limit := 0, len(points)
-		if direction == -1 {
-			index, limit = len(points)-1, -1
+	var best cyclingWindow
+	scanCyclingWindows(points, width, byDistance, 0, len(points), 1, &best)
+	scanCyclingWindows(points, width, byDistance, len(points)-1, -1, -1, &best)
+	return best.offset, best.elapsed, best.distance
+}
+
+type cyclingWindow struct{ offset, elapsed, distance float64 }
+
+func scanCyclingWindows(points []cyclingPoint, width float64, byDistance bool, index, limit, step int, best *cyclingWindow) {
+	coordinates := func(i int) (float64, float64) {
+		p := points[i]
+		if byDistance {
+			return p.metres * float64(step), p.seconds * float64(step)
 		}
-		coordinates := func(i int) (float64, float64) {
-			p := points[i]
-			if byDistance {
-				return p.metres * float64(direction), p.seconds * float64(direction)
-			}
-			return p.seconds * float64(direction), p.metres * float64(direction)
+		return p.seconds * float64(step), p.metres * float64(step)
+	}
+	end := index + step
+	for left := index; end != limit; left += step {
+		x, y := coordinates(left)
+		target := x + width
+		if end == left {
+			end += step
 		}
-		end := index + direction
-		for left := index; end != limit; left += direction {
-			x, y := coordinates(left)
-			target := x + width
-			if end == left {
-				end += direction
+		for end != limit {
+			xEnd, yEnd := coordinates(end)
+			if xEnd >= target {
+				xPrev, yPrev := coordinates(end - step)
+				fraction := (target - xPrev) / (xEnd - xPrev)
+				yTarget := yPrev + (yEnd-yPrev)*fraction
+				best.consider(x, y, target, yTarget, width, byDistance)
+				break
 			}
-			for end != limit {
-				xEnd, yEnd := coordinates(end)
-				if xEnd >= target {
-					xPrev, yPrev := coordinates(end - direction)
-					fraction := (target - xPrev) / (xEnd - xPrev)
-					yTarget := yPrev + (yEnd-yPrev)*fraction
-					span := yTarget - y
-					if byDistance && span > 0 && (elapsed == 0 || span < elapsed) {
-						offset, elapsed, distance = max(y, -yTarget), span, width
-					}
-					if !byDistance && span > distance {
-						offset, elapsed, distance = max(x, -target), width, span
-					}
-					break
-				}
-				end += direction
-			}
+			end += step
 		}
 	}
-	return offset, elapsed, distance
+}
+
+func (best *cyclingWindow) consider(x, y, target, yTarget, width float64, byDistance bool) {
+	span := yTarget - y
+	if byDistance && span > 0 && (best.elapsed == 0 || span < best.elapsed) {
+		*best = cyclingWindow{max(y, -yTarget), span, width}
+	}
+	if !byDistance && span > best.distance {
+		*best = cyclingWindow{max(x, -target), width, span}
+	}
 }

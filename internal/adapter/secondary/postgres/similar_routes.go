@@ -110,6 +110,10 @@ func (r *SegmentRepo) FindSimilarActivities(ctx context.Context, q domain.Simila
 	if reference.Size() == 0 {
 		return nil, nil
 	}
+	return r.similarRouteOverlaps(ctx, candidates, reference)
+}
+
+func (r *SegmentRepo) similarRouteOverlaps(ctx context.Context, candidates []similarCandidate, reference domain.RouteCoverage) ([]domain.SimilarActivity, error) {
 	var out []domain.SimilarActivity
 	const batch = 24
 	for start := 0; start < len(candidates); start += batch {
@@ -162,6 +166,13 @@ func (r *SegmentRepo) routeCoverages(ctx context.Context, keys []routeVersion) (
 		return nil, fmt.Errorf("read route samples: %w", err)
 	}
 	defer rows.Close()
+	if err := r.collectRouteCoverages(rows, missing, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (r *SegmentRepo) collectRouteCoverages(rows pgx.Rows, missing map[domain.SourceID]routeVersion, out map[routeVersion]domain.RouteCoverage) error {
 	var source domain.SourceID
 	var samples []domain.StreamSample
 	finish := func() {
@@ -180,7 +191,7 @@ func (r *SegmentRepo) routeCoverages(ctx context.Context, keys []routeVersion) (
 		var sample domain.StreamSample
 		if err := rows.Scan(&id, &timestamp, &sample.RecordingIndex, &sample.Latitude, &sample.Longitude,
 			&sample.DistanceM, &sample.SpeedMps); err != nil {
-			return nil, fmt.Errorf("scan route sample: %w", err)
+			return fmt.Errorf("scan route sample: %w", err)
 		}
 		if id != source {
 			finish()
@@ -192,8 +203,8 @@ func (r *SegmentRepo) routeCoverages(ctx context.Context, keys []routeVersion) (
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return err
 	}
 	finish()
-	return out, nil
+	return nil
 }

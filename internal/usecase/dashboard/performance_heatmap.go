@@ -48,30 +48,7 @@ func (m *PerformanceMaps) Get(ctx context.Context, viewer domain.UserID, members
 	}
 	filter.Type = string(domain.ActivityTypeRide)
 	rides := make([][]port.HeatmapActivity, len(members))
-	readRides := func() (PerformanceMap, []port.HeatmapActivity, error) {
-		var out PerformanceMap
-		var incomplete []port.HeatmapActivity
-		for i, member := range members {
-			read := port.WithActivityReadViewer(ctx, viewer == member)
-			var err error
-			rides[i], err = m.repo.HeatmapActivities(read, member, filter)
-			if err != nil {
-				return out, nil, err
-			}
-			out.Matched += len(rides[i])
-			for _, ride := range rides[i] {
-				if ride.WithTrack {
-					out.WithTrack++
-				}
-				if !ride.Ready && ride.Version != "" {
-					incomplete = append(incomplete, ride)
-				}
-			}
-		}
-		out.Pending = len(incomplete)
-		return out, incomplete, nil
-	}
-	out, incomplete, err := readRides()
+	out, incomplete, err := m.readHeatmapRides(ctx, viewer, members, filter, rides)
 	if err != nil {
 		return out, err
 	}
@@ -82,13 +59,41 @@ func (m *PerformanceMaps) Get(ctx context.Context, viewer domain.UserID, members
 		}
 		if prepared {
 			// Re-read persisted readiness and any source versions changed by an import.
-			out, _, err = readRides()
+			out, _, err = m.readHeatmapRides(ctx, viewer, members, filter, rides)
 		}
 		if err != nil || out.Pending > 0 {
 			return out, err
 		}
 	}
 
+	return m.mergeHeatmap(ctx, viewer, members, filter, viewport, rides, out)
+}
+
+func (m *PerformanceMaps) readHeatmapRides(ctx context.Context, viewer domain.UserID, members []domain.UserID, filter port.ActivityListFilter, rides [][]port.HeatmapActivity) (PerformanceMap, []port.HeatmapActivity, error) {
+	var out PerformanceMap
+	var incomplete []port.HeatmapActivity
+	for i, member := range members {
+		read := port.WithActivityReadViewer(ctx, viewer == member)
+		var err error
+		rides[i], err = m.repo.HeatmapActivities(read, member, filter)
+		if err != nil {
+			return out, nil, err
+		}
+		out.Matched += len(rides[i])
+		for _, ride := range rides[i] {
+			if ride.WithTrack {
+				out.WithTrack++
+			}
+			if !ride.Ready && ride.Version != "" {
+				incomplete = append(incomplete, ride)
+			}
+		}
+	}
+	out.Pending = len(incomplete)
+	return out, incomplete, nil
+}
+
+func (m *PerformanceMaps) mergeHeatmap(ctx context.Context, viewer domain.UserID, members []domain.UserID, filter port.ActivityListFilter, viewport port.HeatmapViewport, rides [][]port.HeatmapActivity, out PerformanceMap) (PerformanceMap, error) {
 	bins := make(map[heatmap.Key]*heatmap.Bin)
 	disciplines := make(map[string]int)
 	years := make(map[int]port.ActivityYearStat)
@@ -111,12 +116,7 @@ func (m *PerformanceMaps) Get(ctx context.Context, viewer domain.UserID, members
 			years[year.Year] = current
 		}
 		err = m.repo.VisitHeatmapBins(read, member, rides[i], viewport, func(bin heatmap.Bin) {
-			merged := bins[bin.Key]
-			if merged == nil {
-				merged = &heatmap.Bin{}
-				bins[bin.Key] = merged
-			}
-			merged.Merge(bin)
+			mergeHeatmapBin(bins, bin)
 		})
 		if err != nil {
 			return out, err
@@ -135,6 +135,15 @@ func (m *PerformanceMaps) Get(ctx context.Context, viewer domain.UserID, members
 	out.Types = []port.ActivityFacet{{Value: filter.Type, Count: out.Matched}}
 	out.Bins = heatmap.Ordered(bins)
 	return out, nil
+}
+
+func mergeHeatmapBin(bins map[heatmap.Key]*heatmap.Bin, bin heatmap.Bin) {
+	merged := bins[bin.Key]
+	if merged == nil {
+		merged = &heatmap.Bin{}
+		bins[bin.Key] = merged
+	}
+	merged.Merge(bin)
 }
 
 type HeatmapRiderPassages struct {
@@ -238,24 +247,8 @@ func (m *PerformanceMaps) prepare(ctx context.Context, rides []port.HeatmapActiv
 		if i > 0 && time.Now().After(deadline) {
 			break
 		}
-		primary, err := m.repo.HeatmapSamples(ctx, ride.Primary, true)
-		if err != nil {
-			return true, fmt.Errorf("load heatmap track: %w", err)
-		}
-		if len(primary) > 1 {
-			for _, source := range ride.Sources {
-				if source == ride.Primary {
-					continue
-				}
-				sensors, err := m.repo.HeatmapSamples(ctx, source, false)
-				if err != nil {
-					return true, fmt.Errorf("load heatmap sensors: %w", err)
-				}
-				fillHeatmapSensors(primary, sensors)
-			}
-		}
-		if err := m.repo.SaveHeatmapBins(ctx, ride, heatmap.Aggregate(primary)); err != nil {
-			return true, fmt.Errorf("cache heatmap track: %w", err)
+		if err := m.cacheHeatmapRide(ctx, ride); err != nil {
+			return true, err
 		}
 	}
 	return true, nil
@@ -277,16 +270,43 @@ func fillHeatmapSensors(primary, extra []domain.StreamSample) {
 		if deltaSeconds(match.Timestamp, p.Timestamp) > 1 {
 			continue
 		}
-		if p.HeartRateBpm == nil && match.HeartRateBpm != nil && *match.HeartRateBpm >= 25 && *match.HeartRateBpm <= 250 {
-			p.HeartRateBpm = match.HeartRateBpm
-		}
-		if p.PowerW == nil && match.PowerW != nil && *match.PowerW >= 0 && *match.PowerW <= 3000 {
-			p.PowerW = match.PowerW
-		}
-		if p.Cadence == nil && match.Cadence != nil && *match.Cadence >= 0 && *match.Cadence <= 255 {
-			p.Cadence = match.Cadence
-		}
+		copyMissingHeatmapSensors(p, match)
 	}
 }
 
 func deltaSeconds(a, b time.Time) float64 { return math.Abs(a.Sub(b).Seconds()) }
+
+func (m *PerformanceMaps) cacheHeatmapRide(ctx context.Context, ride port.HeatmapActivity) error {
+	primary, err := m.repo.HeatmapSamples(ctx, ride.Primary, true)
+	if err != nil {
+		return fmt.Errorf("load heatmap track: %w", err)
+	}
+	if len(primary) > 1 {
+		for _, source := range ride.Sources {
+			if source == ride.Primary {
+				continue
+			}
+			sensors, err := m.repo.HeatmapSamples(ctx, source, false)
+			if err != nil {
+				return fmt.Errorf("load heatmap sensors: %w", err)
+			}
+			fillHeatmapSensors(primary, sensors)
+		}
+	}
+	if err := m.repo.SaveHeatmapBins(ctx, ride, heatmap.Aggregate(primary)); err != nil {
+		return fmt.Errorf("cache heatmap track: %w", err)
+	}
+	return nil
+}
+
+func copyMissingHeatmapSensors(p *domain.StreamSample, match domain.StreamSample) {
+	if p.HeartRateBpm == nil && match.HeartRateBpm != nil && *match.HeartRateBpm >= 25 && *match.HeartRateBpm <= 250 {
+		p.HeartRateBpm = match.HeartRateBpm
+	}
+	if p.PowerW == nil && match.PowerW != nil && *match.PowerW >= 0 && *match.PowerW <= 3000 {
+		p.PowerW = match.PowerW
+	}
+	if p.Cadence == nil && match.Cadence != nil && *match.Cadence >= 0 && *match.Cadence <= 255 {
+		p.Cadence = match.Cadence
+	}
+}

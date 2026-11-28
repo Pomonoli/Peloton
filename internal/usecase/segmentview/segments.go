@@ -221,36 +221,47 @@ func (s *Segments) Leaderboard(ctx context.Context, viewer domain.UserID, id dom
 	const scanPage = 200
 	eq := domain.SegmentEffortQuery{From: q.From, To: q.To, BestPerUser: true, Limit: scanPage}
 	limit, offset := clampLimit(q.Limit), max(0, q.Offset)
-	ranked := make([]domain.LeaderboardEntry, 0, limit)
-	var mine *domain.LeaderboardEntry
+	board := leaderboardPage{ranked: make([]domain.LeaderboardEntry, 0, limit), limit: limit, offset: offset, viewer: viewer, distance: seg.DistanceM}
 	for {
 		rows, err := s.segments.ListSegmentEffortsFiltered(ctx, id, viewer, eq)
 		if err != nil {
 			return nil, nil, fmt.Errorf("leaderboard: %w", err)
 		}
-		for i, row := range rows {
-			pos := eq.Offset + i
-			entry := domain.LeaderboardEntry{
-				Rank: pos + 1, UserID: row.Effort.UserID, DisplayName: row.DisplayName, AvatarURL: row.AvatarURL,
-				ElapsedS: row.Effort.ElapsedS, DistanceM: seg.DistanceM, StartTime: row.Effort.StartTime,
-				EffortCount: row.EffortCount, MeanElapsedS: row.MeanElapsedS,
-				EffortID: row.Effort.ID, ActivityID: row.Effort.ActivityID,
-			}
-			if pos >= offset && len(ranked) < limit {
-				ranked = append(ranked, entry)
-			}
-			if entry.UserID == viewer {
-				mine = &entry
-			}
-			if len(ranked) == limit && mine != nil {
-				return ranked, mine, nil
-			}
-		}
-		if len(rows) < scanPage {
-			return ranked, mine, nil
+		if board.addRows(rows, eq.Offset) || len(rows) < scanPage {
+			return board.ranked, board.mine, nil
 		}
 		eq.Offset += scanPage
 	}
+}
+
+type leaderboardPage struct {
+	ranked        []domain.LeaderboardEntry
+	mine          *domain.LeaderboardEntry
+	limit, offset int
+	viewer        domain.UserID
+	distance      float64
+}
+
+func (p *leaderboardPage) addRows(rows []domain.SegmentEffortCandidate, offset int) bool {
+	for i, row := range rows {
+		pos := offset + i
+		entry := domain.LeaderboardEntry{
+			Rank: pos + 1, UserID: row.Effort.UserID, DisplayName: row.DisplayName, AvatarURL: row.AvatarURL,
+			ElapsedS: row.Effort.ElapsedS, DistanceM: p.distance, StartTime: row.Effort.StartTime,
+			EffortCount: row.EffortCount, MeanElapsedS: row.MeanElapsedS,
+			EffortID: row.Effort.ID, ActivityID: row.Effort.ActivityID,
+		}
+		if pos >= p.offset && len(p.ranked) < p.limit {
+			p.ranked = append(p.ranked, entry)
+		}
+		if entry.UserID == p.viewer {
+			p.mine = &entry
+		}
+		if len(p.ranked) == p.limit && p.mine != nil {
+			return true
+		}
+	}
+	return false
 }
 
 func clampLimit(limit int) int {

@@ -194,7 +194,6 @@ func (r *SegmentRepo) ListCatalogSegments(ctx context.Context, q domain.CatalogS
 		where += catalogViewportSQL(b, &args)
 	}
 
-	const visibleActivity = "a.deleted_at IS NULL AND NOT a.hidden_by_admin AND NOT a.provider_restricted"
 	if len(q.Order) == 0 {
 		q.Order = []domain.CatalogSegmentOrder{
 			{Column: domain.CatalogSortMembers, Descending: true},
@@ -217,7 +216,33 @@ func (r *SegmentRepo) ListCatalogSegments(ctx context.Context, q domain.CatalogS
 		pagination = ""
 	}
 
-	rows, err := dbtx(ctx, r.pool).Query(ctx, `
+	query := catalogDefinitionSQL + where + catalogRecordingSQL + page + catalogSourceSQL + pageJoin +
+		catalogRankSQL + geometry + catalogSelectSQL + order + pagination
+	rows, err := dbtx(ctx, r.pool).Query(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list catalog segments: %w", err)
+	}
+	return pgCollectRows(rows, func(row rowScanner) (domain.CatalogSegment, error) {
+		var item domain.CatalogSegment
+		var id uuid.UUID
+		var lon, lat *float64
+		dest := []any{&id, &item.Name, &item.DistanceM, &item.BestElapsedS, &item.LocalKOMHolder, &item.MemberCount, &item.MyAttempts, &item.TotalAttempts,
+			&lon, &lat}
+		if q.Bounds != nil {
+			dest = append(dest, &item.Polyline, &item.PolylinePrecision)
+		}
+		err := row.Scan(dest...)
+		item.ID = domain.SegmentID(id)
+		if lon != nil && lat != nil {
+			item.Start = &domain.GeoPoint{Lon: *lon, Lat: *lat}
+		}
+		return item, err
+	}, "scan catalog segment", "iterate catalog segments")
+}
+
+const catalogVisibleActivity = "a.deleted_at IS NULL AND NOT a.hidden_by_admin AND NOT a.provider_restricted"
+
+const catalogDefinitionSQL = `
 		WITH definitions AS MATERIALIZED (
 			SELECT s.id,
 				first_value(s.id) OVER (PARTITION BY s.activity_type, lower(btrim(s.name)), s.distance_m, ST_AsBinary(s.geom::geometry),
@@ -227,9 +252,13 @@ func (r *SegmentRepo) ListCatalogSegments(ctx context.Context, q domain.CatalogS
 			WHERE EXISTS (
 				SELECT 1 FROM segment_efforts e JOIN activities a ON a.id = e.activity_id
 				WHERE e.segment_id = s.id AND e.elapsed_s > 0 AND e.elapsed_s < 'Infinity'::float8
-				AND `+visibleActivity+` AND `+catalogEffortSQL+`
-			)`+where+`
-		), `+page+` recordings AS (
+				AND ` + catalogVisibleActivity + ` AND ` + catalogEffortSQL + `
+			)`
+
+const catalogRecordingSQL = `
+		), `
+
+const catalogSourceSQL = ` recordings AS (
 			SELECT d.representative AS segment_id, e.id, e.user_id, e.elapsed_s, e.start_time, e.start_offset, e.activity_id,
 				e.activity_source_id, a.primary_stream_source_id, src.provider AS source_provider,
 				first_value(e.activity_source_id) OVER (
@@ -237,12 +266,14 @@ func (r *SegmentRepo) ListCatalogSegments(ctx context.Context, q domain.CatalogS
 					ORDER BY (e.activity_source_id = a.primary_stream_source_id) DESC NULLS LAST, e.activity_source_id
 				) AS canonical_source
 			FROM definitions d
-			`+pageJoin+`
+			`
+
+const catalogRankSQL = `
 			JOIN segment_efforts e ON e.segment_id = d.id
 			JOIN segments s ON s.id = d.id
 			JOIN activities a ON a.id = e.activity_id
 			JOIN activity_sources src ON src.id = e.activity_source_id AND src.activity_id = a.id
-			WHERE a.deleted_at IS NULL AND `+visibleActivity+` AND `+canonicalPerformanceSourceSQL+` AND `+catalogLocalEffortSQL+`
+			WHERE a.deleted_at IS NULL AND ` + catalogVisibleActivity + ` AND ` + canonicalPerformanceSourceSQL + ` AND ` + catalogLocalEffortSQL + `
 		), traversals AS MATERIALIZED (
 			SELECT DISTINCT ON (e.segment_id, e.activity_id, e.start_time, e.start_offset)
 				e.segment_id, e.id, e.user_id, e.elapsed_s, e.start_time, e.activity_id,
@@ -274,35 +305,17 @@ func (r *SegmentRepo) ListCatalogSegments(ctx context.Context, q domain.CatalogS
 			WINDOW segment AS (PARTITION BY segment_id)
 			ORDER BY segment_id, elapsed_s, start_time, id
 		)
-		SELECT s.id, s.name, CASE WHEN s.distance_m > 0 AND s.distance_m < 'Infinity'::float8 THEN s.distance_m ELSE 0 END, winner.elapsed_s, `+catalogHolderNameSQL+`, winner.members, COALESCE(personal.attempts, 0), community.attempts,
-		       ST_X(ST_StartPoint(s.geom::geometry)), ST_Y(ST_StartPoint(s.geom::geometry))`+geometry+`
+		SELECT s.id, s.name, CASE WHEN s.distance_m > 0 AND s.distance_m < 'Infinity'::float8 THEN s.distance_m ELSE 0 END, winner.elapsed_s, ` + catalogHolderNameSQL + `, winner.members, COALESCE(personal.attempts, 0), community.attempts,
+		       ST_X(ST_StartPoint(s.geom::geometry)), ST_Y(ST_StartPoint(s.geom::geometry))`
+
+const catalogSelectSQL = `
 		FROM winner
 		JOIN segments s ON s.id = winner.segment_id
 		LEFT JOIN personal ON personal.segment_id = s.id
 		JOIN community ON community.segment_id = s.id
 		JOIN users u ON u.id = winner.user_id
 		WHERE $1::uuid IS NULL OR winner.has_member
-		ORDER BY `+order+pagination, args...)
-	if err != nil {
-		return nil, fmt.Errorf("list catalog segments: %w", err)
-	}
-	return pgCollectRows(rows, func(row rowScanner) (domain.CatalogSegment, error) {
-		var item domain.CatalogSegment
-		var id uuid.UUID
-		var lon, lat *float64
-		dest := []any{&id, &item.Name, &item.DistanceM, &item.BestElapsedS, &item.LocalKOMHolder, &item.MemberCount, &item.MyAttempts, &item.TotalAttempts,
-			&lon, &lat}
-		if q.Bounds != nil {
-			dest = append(dest, &item.Polyline, &item.PolylinePrecision)
-		}
-		err := row.Scan(dest...)
-		item.ID = domain.SegmentID(id)
-		if lon != nil && lat != nil {
-			item.Start = &domain.GeoPoint{Lon: *lon, Lat: *lat}
-		}
-		return item, err
-	}, "scan catalog segment", "iterate catalog segments")
-}
+		ORDER BY `
 
 func catalogCanPageDefinitions(q domain.CatalogSegmentQuery) bool {
 	if q.Member != nil {

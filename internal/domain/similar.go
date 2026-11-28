@@ -46,15 +46,7 @@ func BuildSimilarGroup(act Activity, matches []SimilarActivity) SimilarGroup {
 			g.CurrentSpeedKmh, g.CurrentMovingS = r.AverageSpeedKmh, r.MovingS
 		}
 	}
-	if g.CurrentSpeedKmh != nil {
-		g.CurrentRank = 1
-		for _, r := range g.Rows {
-			if r.AverageSpeedKmh != nil && *r.AverageSpeedKmh > *g.CurrentSpeedKmh {
-				g.CurrentRank++
-			}
-		}
-		g.IsBest = g.CurrentRank == 1
-	}
+	g.rankCurrent()
 	return g
 }
 
@@ -110,4 +102,16 @@ func PickLaps(sources []ActivitySource) []ActivityLap {
 		}
 	}
 	return laps
+}
+
+func (g *SimilarGroup) rankCurrent() {
+	if g.CurrentSpeedKmh != nil {
+		g.CurrentRank = 1
+		for _, r := range g.Rows {
+			if r.AverageSpeedKmh != nil && *r.AverageSpeedKmh > *g.CurrentSpeedKmh {
+				g.CurrentRank++
+			}
+		}
+		g.IsBest = g.CurrentRank == 1
+	}
 }

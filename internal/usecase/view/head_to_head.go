@@ -162,15 +162,7 @@ func compareRecords(viewer domain.UserID, records []domain.MemberRecord) ([]Comp
 			continue
 		}
 		if row.You != nil && row.Opponent != nil && bucket.Metric != domain.BestEffortMetricHeartRate {
-			a, b := row.You.Value, row.Opponent.Value
-			row.Winner = comparisonWinner(a, b, bucket.Metric.SmallerIsBetter())
-			row.Difference = math.Abs(a - b)
-			best := max(a, b)
-			if bucket.Metric.SmallerIsBetter() {
-				best = min(a, b)
-				row.Difference *= float64(bucket.WindowValue) / 1000
-			}
-			row.DifferencePercent = math.Abs(a-b) / best * 100
+			row.scoreComparison()
 			score.add(row.Winner)
 		}
 		rows = append(rows, row)
@@ -189,4 +181,16 @@ func comparisonWinner(you, opponent float64, smallerIsBetter bool) ComparisonWin
 		return ComparisonYou
 	}
 	return ComparisonOpponent
+}
+
+func (row *ComparedRecord) scoreComparison() {
+	a, b := row.You.Value, row.Opponent.Value
+	row.Winner = comparisonWinner(a, b, row.Bucket.Metric.SmallerIsBetter())
+	row.Difference = math.Abs(a - b)
+	best := max(a, b)
+	if row.Bucket.Metric.SmallerIsBetter() {
+		best = min(a, b)
+		row.Difference *= float64(row.Bucket.WindowValue) / 1000
+	}
+	row.DifferencePercent = math.Abs(a-b) / best * 100
 }

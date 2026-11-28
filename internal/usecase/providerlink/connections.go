@@ -317,18 +317,8 @@ func (c *Connections) Complete(ctx context.Context, userID domain.UserID, p doma
 		c.Log.Error("oauth code exchange failed", "provider", p.ID, "pool", exchanger, "error", err)
 		return domain.ExternalAccountID{}, ErrExchangeFailed
 	}
-	if domain.ProviderDataRestricted(p.ID) {
-		scope := in.GrantedScope
-		if scope == "" {
-			scope = tok.Scope
-		}
-		if !slices.Contains(oauthScopes(scope), "activity:read_all") {
-			return domain.ExternalAccountID{}, ErrScopeMissing
-		}
-		if providerAcctID == "" || tok.AccessToken == "" || tok.RefreshToken == "" {
-			return domain.ExternalAccountID{}, ErrExchangeFailed
-		}
-		tok.Scope = scope
+	if err := validateOAuthGrant(p.ID, &tok, providerAcctID, in.GrantedScope); err != nil {
+		return domain.ExternalAccountID{}, err
 	}
 	var acctID domain.ExternalAccountID
 	link := func(ctx context.Context) error {
@@ -436,4 +426,21 @@ func (c *Connections) WebhookEndpoints(ctx context.Context, publicURL string) []
 		})
 	}
 	return out
+}
+
+func validateOAuthGrant(provider string, tok *port.TokenState, providerAcctID, grantedScope string) error {
+	if domain.ProviderDataRestricted(provider) {
+		scope := grantedScope
+		if scope == "" {
+			scope = tok.Scope
+		}
+		if !slices.Contains(oauthScopes(scope), "activity:read_all") {
+			return ErrScopeMissing
+		}
+		if providerAcctID == "" || tok.AccessToken == "" || tok.RefreshToken == "" {
+			return ErrExchangeFailed
+		}
+		tok.Scope = scope
+	}
+	return nil
 }

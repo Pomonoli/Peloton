@@ -162,15 +162,7 @@ func clusterScoredEdges(recs []Record, opt Options, forbidden map[[2]string]stru
 			edges = append(edges, clusterEdge{i, j, s})
 		}
 	}
-	sort.Slice(edges, func(i, j int) bool {
-		if edges[i].score != edges[j].score {
-			return edges[i].score > edges[j].score
-		}
-		if edges[i].a != edges[j].a {
-			return edges[i].a < edges[j].a
-		}
-		return edges[i].b < edges[j].b
-	})
+	sortClusterEdges(edges)
 	return edges
 }
 
@@ -333,4 +325,16 @@ func (uf *unionFind) union(i, j int, _ bool) int {
 	uf.providers[rj] = nil
 	uf.recIDs[rj] = nil
 	return ri
+}
+
+func sortClusterEdges(edges []clusterEdge) {
+	sort.Slice(edges, func(i, j int) bool {
+		if edges[i].score != edges[j].score {
+			return edges[i].score > edges[j].score
+		}
+		if edges[i].a != edges[j].a {
+			return edges[i].a < edges[j].a
+		}
+		return edges[i].b < edges[j].b
+	})
 }

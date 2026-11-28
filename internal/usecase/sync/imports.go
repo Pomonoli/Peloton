@@ -235,20 +235,8 @@ func (u *Imports) RunFullDiscovery(a domain.ExternalAccount, skipExisting bool) 
 	for {
 		b, err := u.discoverBatch(ctx, a, page)
 		if err != nil {
-			if domain.ProviderDataRestricted(a.Provider) {
-				if isRateLimitErr(err) && u.waitRateLimit(ctx, log, a.ID, page) {
-					continue
-				}
-				current, accountErr := u.Accounts.GetExternalAccount(ctx, a.ID)
-				failures++
-				if accountErr == nil && current.Status == domain.ExternalAccountStatusActive && failures < 3 {
-					select {
-					case <-time.After(time.Duration(failures) * time.Second):
-						continue
-					case <-ctx.Done():
-					}
-				}
-				_ = u.Accounts.UpdateAccountConfig(ctx, a.ID, map[string]any{"discovery_failed": true})
+			if u.retryDiscovery(ctx, log, a, page, err, &failures) {
+				continue
 			}
 			log.Warn("discover batch failed; stopping", "page", page, "error", err)
 			break
@@ -276,6 +264,26 @@ func (u *Imports) RunFullDiscovery(a domain.ExternalAccount, skipExisting bool) 
 
 	u.recordSyncStarted(ctx, a.ID, skipExisting, enqueued)
 	log.Info("full discovery complete", "discovered", discovered, "enqueued", enqueued)
+}
+
+func (u *Imports) retryDiscovery(ctx context.Context, log *slog.Logger, a domain.ExternalAccount, page int, err error, failures *int) bool {
+	if !domain.ProviderDataRestricted(a.Provider) {
+		return false
+	}
+	if isRateLimitErr(err) && u.waitRateLimit(ctx, log, a.ID, page) {
+		return true
+	}
+	current, accountErr := u.Accounts.GetExternalAccount(ctx, a.ID)
+	(*failures)++
+	if accountErr == nil && current.Status == domain.ExternalAccountStatusActive && *failures < 3 {
+		select {
+		case <-time.After(time.Duration(*failures) * time.Second):
+			return true
+		case <-ctx.Done():
+		}
+	}
+	_ = u.Accounts.UpdateAccountConfig(ctx, a.ID, map[string]any{"discovery_failed": true})
+	return false
 }
 
 // enqueueDiscovered enqueues one batch and returns how many rows were new. A

@@ -144,18 +144,7 @@ func (uc *RecomputeActivityFromSources) recomputeInTx(ctx context.Context, id do
 
 	// Step 2: zero sources — soft-delete the activity.
 	if len(sources) == 0 {
-		if !prevExists {
-			// Nothing to delete; treat as a no-op success. Common
-			// during failed initial ingest cleanup.
-			return nil
-		}
-		if err := uc.activities.SoftDeleteActivity(ctx, id, uc.now()); err != nil {
-			return fmt.Errorf("soft delete: %w", err)
-		}
-		result.SoftDeleted = true
-		result.UserID = prev.UserID
-		result.GearChanged = prev.GearID != nil
-		return nil
+		return uc.deleteEmptyActivity(ctx, id, prev, prevExists, result)
 	}
 
 	// Step 3: merge, applying any manual per-field source pins (re-read each
@@ -479,4 +468,19 @@ func (uc *RecomputeActivityFromSources) PreviewMerge(ctx context.Context, id dom
 		return domain.Activity{}, err
 	}
 	return merged, nil
+}
+
+func (uc *RecomputeActivityFromSources) deleteEmptyActivity(ctx context.Context, id domain.ActivityID, prev domain.Activity, prevExists bool, result *RecomputeResult) error {
+	if !prevExists {
+		// Nothing to delete; treat as a no-op success. Common
+		// during failed initial ingest cleanup.
+		return nil
+	}
+	if err := uc.activities.SoftDeleteActivity(ctx, id, uc.now()); err != nil {
+		return fmt.Errorf("soft delete: %w", err)
+	}
+	result.SoftDeleted = true
+	result.UserID = prev.UserID
+	result.GearChanged = prev.GearID != nil
+	return nil
 }

@@ -165,11 +165,11 @@ func (p *Provider) browserKey(ctx context.Context) (string, error) {
 func (p *Provider) read(req *http.Request) ([]byte, int, error) {
 	resp, err := p.client.Do(req)
 	if err != nil {
-		return nil, 0, fmt.Errorf("Tailwind KOMpass request failed: %w", err)
+		return nil, 0, fmt.Errorf("request to Tailwind KOMpass failed: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return nil, resp.StatusCode, fmt.Errorf("Tailwind KOMpass returned HTTP %d", resp.StatusCode)
+		return nil, resp.StatusCode, fmt.Errorf("unexpected HTTP status from Tailwind KOMpass: %d", resp.StatusCode)
 	}
 	const maxBytes = 8 << 20
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
@@ -177,7 +177,7 @@ func (p *Provider) read(req *http.Request) ([]byte, int, error) {
 		return nil, resp.StatusCode, fmt.Errorf("read Tailwind KOMpass response: %w", err)
 	}
 	if len(data) > maxBytes {
-		return nil, resp.StatusCode, errors.New("Tailwind KOMpass response exceeds 8 MiB")
+		return nil, resp.StatusCode, errors.New("response from Tailwind KOMpass exceeds 8 MiB")
 	}
 	return data, resp.StatusCode, nil
 }

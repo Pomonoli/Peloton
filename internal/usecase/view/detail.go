@@ -171,6 +171,10 @@ func (d *Details) SegmentElevation(ctx context.Context, effort domain.SegmentEff
 		return nil
 	}
 	samples = samples[effort.StartOffset : effort.EndOffset+1]
+	return elevationProfile(samples, viewer.Zones)
+}
+
+func elevationProfile(samples []domain.StreamSample, zones []domain.PrivacyZone) []ProfilePoint {
 	first := samples[0]
 	points := make([]ProfilePoint, 0, len(samples))
 	valid := 0
@@ -182,9 +186,7 @@ func (d *Details) SegmentElevation(ctx context.Context, effort domain.SegmentEff
 				point.DistanceM = &dist
 			}
 		}
-		if finiteProfileValue(sample.AltitudeM) && (len(viewer.Zones) == 0 ||
-			(finiteProfileValue(sample.Latitude) && finiteProfileValue(sample.Longitude) &&
-				!domain.PointInAnyZone(viewer.Zones, *sample.Latitude, *sample.Longitude))) {
+		if finiteProfileValue(sample.AltitudeM) && visibleElevationSample(sample, zones) {
 			point.ElevationM = sample.AltitudeM
 			valid++
 		}
@@ -194,6 +196,11 @@ func (d *Details) SegmentElevation(ctx context.Context, effort domain.SegmentEff
 		return nil
 	}
 	return points
+}
+
+func visibleElevationSample(sample domain.StreamSample, zones []domain.PrivacyZone) bool {
+	return len(zones) == 0 || (finiteProfileValue(sample.Latitude) && finiteProfileValue(sample.Longitude) &&
+		!domain.PointInAnyZone(zones, *sample.Latitude, *sample.Longitude))
 }
 
 func finiteProfileValue(value *float64) bool {
@@ -226,26 +233,9 @@ func (d *Details) MergedStream(ctx context.Context, act domain.Activity) (stream
 	if err != nil {
 		return streamalign.MergedStream{}, false, fmt.Errorf("list sources: %w", err)
 	}
-	streams := map[domain.SourceID]domain.Stream{}
-	independent := map[domain.SourceID]domain.Stream{}
-	for _, s := range sources {
-		if !s.Parsed.HasStream || (port.IsCommunityActivityRead(ctx) && (s.Status == domain.SourceStatusDetached || domain.ProviderDataRestricted(s.Provider))) {
-			continue
-		}
-		st, err := d.streams.QueryStream(ctx, domain.StreamQuery{ActivitySourceID: s.ID, Resolution: domain.StreamResolution5s})
-		if err != nil || len(st.Samples) == 0 {
-			continue
-		}
-		if act.Type == domain.ActivityTypeRide {
-			st.ActivitySourceID, st.Resolution = s.ID, domain.StreamResolution5s
-			if err := ApplyCyclingStreamSpeed(ctx, d.streams, &st); err != nil {
-				return streamalign.MergedStream{}, false, fmt.Errorf("validate stream: %w", err)
-			}
-		}
-		streams[s.ID] = st
-		if !domain.ProviderDataRestricted(s.Provider) {
-			independent[s.ID] = st
-		}
+	streams, independent, err := d.loadMergedStreams(ctx, act.Type, sources)
+	if err != nil {
+		return streamalign.MergedStream{}, false, err
 	}
 	if len(streams) == 0 {
 		return streamalign.MergedStream{}, false, nil
@@ -257,6 +247,35 @@ func (d *Details) MergedStream(ctx context.Context, act domain.Activity) (stream
 		}
 	}
 	return merged, true, nil
+}
+
+func (d *Details) loadMergedStreams(ctx context.Context, activityType domain.ActivityType, sources []domain.ActivitySource) (map[domain.SourceID]domain.Stream, map[domain.SourceID]domain.Stream, error) {
+	streams := map[domain.SourceID]domain.Stream{}
+	independent := map[domain.SourceID]domain.Stream{}
+	for _, s := range sources {
+		if !canReadMergedStream(s, port.IsCommunityActivityRead(ctx)) {
+			continue
+		}
+		st, err := d.streams.QueryStream(ctx, domain.StreamQuery{ActivitySourceID: s.ID, Resolution: domain.StreamResolution5s})
+		if err != nil || len(st.Samples) == 0 {
+			continue
+		}
+		if activityType == domain.ActivityTypeRide {
+			st.ActivitySourceID, st.Resolution = s.ID, domain.StreamResolution5s
+			if err := ApplyCyclingStreamSpeed(ctx, d.streams, &st); err != nil {
+				return nil, nil, fmt.Errorf("validate stream: %w", err)
+			}
+		}
+		streams[s.ID] = st
+		if !domain.ProviderDataRestricted(s.Provider) {
+			independent[s.ID] = st
+		}
+	}
+	return streams, independent, nil
+}
+
+func canReadMergedStream(source domain.ActivitySource, community bool) bool {
+	return source.Parsed.HasStream && (!community || (source.Status != domain.SourceStatusDetached && !domain.ProviderDataRestricted(source.Provider)))
 }
 
 // Manage assembles the technical manage view of the owner's activity.

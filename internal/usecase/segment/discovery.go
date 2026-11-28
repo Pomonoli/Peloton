@@ -137,27 +137,40 @@ func (d *DiscoverSegments) discover(ctx context.Context, windows []port.SegmentD
 				result.RequestLimitReached = true
 				break
 			}
-			result.ProviderRequests++
-			page, err := d.Provider.Discover(ctx, discoveryBounds(window))
+			saturated, err = d.refreshWindow(ctx, provider, window, now, seen, &result)
 			if err != nil {
-				return result, fmt.Errorf("discover Strava segments: %w", err)
+				return result, err
 			}
-			result.ProviderResponses++
-			saturated = page.Saturated
-			if err := d.cacheWindow(ctx, provider, window, now, page, seen); err != nil {
-				return result, fmt.Errorf("cache Strava segments: %w", err)
-			}
-			result.ValidatedDefinitions = len(seen)
 		}
 		if saturated && window.Depth < discoveryMaxDepth {
-			for x := 0; x < 2; x++ {
-				for y := 0; y < 2; y++ {
-					windows = append(windows, port.SegmentDiscoveryWindow{X: 2*window.X + x, Y: 2*window.Y + y, Depth: window.Depth + 1})
-				}
-			}
+			windows = appendDiscoveryChildren(windows, window)
 		}
 	}
 	return result, nil
+}
+
+func (d *DiscoverSegments) refreshWindow(ctx context.Context, provider string, window port.SegmentDiscoveryWindow, now time.Time, seen map[string]bool, result *DiscoveryResult) (bool, error) {
+	result.ProviderRequests++
+	page, err := d.Provider.Discover(ctx, discoveryBounds(window))
+	if err != nil {
+		return false, fmt.Errorf("discover Strava segments: %w", err)
+	}
+	result.ProviderResponses++
+	if err := d.cacheWindow(ctx, provider, window, now, page, seen); err != nil {
+		return false, fmt.Errorf("cache Strava segments: %w", err)
+	}
+	result.ValidatedDefinitions = len(seen)
+	return page.Saturated, nil
+}
+
+func appendDiscoveryChildren(windows []port.SegmentDiscoveryWindow, window port.SegmentDiscoveryWindow) []port.SegmentDiscoveryWindow {
+	x, y, depth := 2*window.X, 2*window.Y, window.Depth+1
+	return append(windows,
+		port.SegmentDiscoveryWindow{X: x, Y: y, Depth: depth},
+		port.SegmentDiscoveryWindow{X: x, Y: y + 1, Depth: depth},
+		port.SegmentDiscoveryWindow{X: x + 1, Y: y, Depth: depth},
+		port.SegmentDiscoveryWindow{X: x + 1, Y: y + 1, Depth: depth},
+	)
 }
 
 func (d *DiscoverSegments) cacheWindow(ctx context.Context, provider string, window port.SegmentDiscoveryWindow, now time.Time, page port.SegmentDiscoveryPage, seen map[string]bool) error {

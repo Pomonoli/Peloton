@@ -649,17 +649,7 @@ func ingestActivityEventChecked(
 			"provider", in.Provider, "external_id", in.ExternalID, "error", err)
 		return activity.IngestResult{}, err
 	}
-	ingestActivityGearRef(ctx, app, log, in)
-	log.Info("ingest succeeded",
-		"activity_id", out.ActivityID, "source_id", out.SourceID, "action", out.Action)
-	publishIngestOutcome(app, in.Provider, out)
-
-	if !domain.ProviderDataRestricted(in.Provider) {
-		ingestActivityAttachments(ctx, app, log, ia, out, in.UserID)
-	}
-	if extAcct != nil {
-		ingestActivityAccountBookkeeping(ctx, app, log, *extAcct, ref.GetExternalId(), payload.StartTime, out)
-	}
+	recordActivityIngestOutcome(ctx, app, log, ia, in, out)
 	return out, nil
 }
 
@@ -782,5 +772,19 @@ func ingestActivityRecordEvent(ctx context.Context, app *App, log *slog.Logger, 
 		ExternalID:        externalID,
 	}); err != nil {
 		log.Warn("record import event failed", "account_id", extAcct, "error", err)
+	}
+}
+
+func recordActivityIngestOutcome(ctx context.Context, app *App, log *slog.Logger, ia *workerv1.ImportedActivity, in activity.IngestInput, out activity.IngestResult) {
+	ingestActivityGearRef(ctx, app, log, in)
+	log.Info("ingest succeeded",
+		"activity_id", out.ActivityID, "source_id", out.SourceID, "action", out.Action)
+	publishIngestOutcome(app, in.Provider, out)
+
+	if !domain.ProviderDataRestricted(in.Provider) {
+		ingestActivityAttachments(ctx, app, log, ia, out, in.UserID)
+	}
+	if in.ExternalAccountID != nil {
+		ingestActivityAccountBookkeeping(ctx, app, log, *in.ExternalAccountID, in.ExternalID, in.Payload.StartTime, out)
 	}
 }

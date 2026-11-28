@@ -82,3 +82,21 @@ func TestEstimateGPSMovingTime(t *testing.T) {
 		})
 	}
 }
+
+func TestGPSMovingTimeDoesNotDoubleCountOverlappingSections(t *testing.T) {
+	samples := make([]StreamSample, 0, 42)
+	for _, timer := range [][2]int{{0, 20}, {10, 30}} {
+		for second := timer[0]; second <= timer[1]; second++ {
+			samples = append(samples, cyclingTestSample(float64(second), float64(second*7)))
+		}
+	}
+	start := samples[0].Timestamp
+	active := []RecordingInterval{
+		{Start: start, End: start.Add(12 * time.Second)},
+		{Start: start.Add(15 * time.Second), End: start.Add(30 * time.Second)},
+	}
+	got, ok := EstimateGPSMovingTime(samples, 30*time.Second, active)
+	if !ok || got != 27*time.Second {
+		t.Fatalf("moving time = %v (%t), want 27s", got, ok)
+	}
+}

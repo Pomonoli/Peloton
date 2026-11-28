@@ -113,16 +113,7 @@ func garminPayload(ride domain.GarminActivity, file port.UploadInput) (*cairnv1.
 			},
 		}
 	} else if !hasFITTimer {
-		elapsed := payload.GetElapsedDuration().AsDuration()
-		if ride.Moving > 0 {
-			payload.MovingDuration = durationpb.New(min(ride.Moving, elapsed))
-		}
-		if fileimport.Ext(file.Filename) == ".gpx" && payload.GetMovingDuration().AsDuration() < elapsed {
-			samples := protoconv.ActivityStreamSamplesFromProto(stream, payload.GetStartTime().AsTime())
-			if moving, ok := domain.EstimateGPSMovingTime(samples, elapsed, nil); ok {
-				payload.MovingDuration = durationpb.New(moving)
-			}
-		}
+		applyGarminMovingTime(payload, stream, ride, file.Filename)
 	}
 	if payload.Summary.AvgCadence == nil {
 		payload.Summary.AvgCadence = ride.AvgCadence
@@ -154,5 +145,18 @@ func garminDiscipline(native string) cairnv1.Discipline {
 		return cairnv1.Discipline_DISCIPLINE_RIDE_BMX
 	default:
 		return cairnv1.Discipline_DISCIPLINE_RIDE_ROAD
+	}
+}
+
+func applyGarminMovingTime(payload *cairnv1.ActivitySourcePayload, stream *cairnv1.ActivityStream, ride domain.GarminActivity, filename string) {
+	elapsed := payload.GetElapsedDuration().AsDuration()
+	if ride.Moving > 0 {
+		payload.MovingDuration = durationpb.New(min(ride.Moving, elapsed))
+	}
+	if fileimport.Ext(filename) == ".gpx" && payload.GetMovingDuration().AsDuration() < elapsed {
+		samples := protoconv.ActivityStreamSamplesFromProto(stream, payload.GetStartTime().AsTime())
+		if moving, ok := domain.EstimateGPSMovingTime(samples, elapsed, nil); ok {
+			payload.MovingDuration = durationpb.New(moving)
+		}
 	}
 }

@@ -125,48 +125,59 @@ func cyclingLeg(a, b StreamSample, maxGap float64, withGPS, withMotion bool) Cyc
 	if !withMotion && !withGPS {
 		return leg
 	}
-	var gps float64
-	if withGPS {
-		pa, okA := cyclingPosition(a)
-		pb, okB := cyclingPosition(b)
-		if !okA || !okB {
-			return CyclingLeg{}
-		}
-		gps = HaversineMeters(pa, pb)
-		if !validCyclingSpeed(gps / dt) {
-			return CyclingLeg{}
-		}
-		leg.HasGPS = true
+	if !withGPS {
+		return cyclingMotionLeg(a, b, leg)
 	}
-
-	leg.HasMotion = true
-	leg.DistanceM = gps
-	if a.DistanceM != nil && b.DistanceM != nil {
-		delta := *b.DistanceM - *a.DistanceM
-		if !(*a.DistanceM >= 0 && *b.DistanceM >= 0) || !validCyclingSpeed(delta/dt) {
-			return CyclingLeg{}
-		}
-		// A frozen odometer can fall back to position. An excessive
-		// increment against measured displacement is a discontinuity.
-		if withGPS && delta > gps*1.5+5 {
-			return CyclingLeg{}
-		}
-		if !withGPS || (delta >= gps*0.65 && delta <= gps*1.35) {
-			leg.DistanceM = delta
-		}
-	} else if !withGPS {
-		if a.SpeedMps == nil || b.SpeedMps == nil || !validCyclingSpeed(*a.SpeedMps) || !validCyclingSpeed(*b.SpeedMps) ||
-			!plausibleCyclingChange(*a.SpeedMps, *b.SpeedMps, dt) {
-			return CyclingLeg{}
-		}
-		leg.DistanceM = (*a.SpeedMps + *b.SpeedMps) * dt / 2
+	from, fromOK := cyclingPosition(a)
+	to, toOK := cyclingPosition(b)
+	if !fromOK || !toOK {
+		return CyclingLeg{}
 	}
-
-	// Low device speed corroborates a stop when position also stays close.
-	if withGPS && gps <= cyclingDriftRadius &&
-		(gps/dt < 0.55 || (a.SpeedMps != nil && b.SpeedMps != nil &&
-			*a.SpeedMps >= 0 && *a.SpeedMps < 0.8 && *b.SpeedMps >= 0 && *b.SpeedMps < 0.8)) {
+	gps := HaversineMeters(from, to)
+	if !validCyclingSpeed(gps / dt) {
+		return CyclingLeg{}
+	}
+	leg.DistanceM, leg.HasGPS = gps, true
+	leg = cyclingMotionLeg(a, b, leg)
+	if gps <= cyclingDriftRadius && (gps/dt < 0.55 || cyclingLowSpeed(a.SpeedMps) && cyclingLowSpeed(b.SpeedMps)) {
 		leg.DistanceM = 0
+	}
+	return leg
+}
+
+func cyclingLowSpeed(speed *float64) bool {
+	return speed != nil && *speed >= 0 && *speed < 0.8
+}
+
+func cyclingMotionLeg(a, b StreamSample, leg CyclingLeg) CyclingLeg {
+	leg.HasMotion = true
+	if a.DistanceM != nil && b.DistanceM != nil {
+		return cyclingOdometerLeg(*a.DistanceM, *b.DistanceM, leg)
+	}
+	if leg.HasGPS {
+		return leg
+	}
+	if a.SpeedMps == nil || b.SpeedMps == nil || !validCyclingSpeed(*a.SpeedMps) || !validCyclingSpeed(*b.SpeedMps) ||
+		!plausibleCyclingChange(*a.SpeedMps, *b.SpeedMps, leg.Seconds) {
+		return CyclingLeg{}
+	}
+	leg.DistanceM = (*a.SpeedMps + *b.SpeedMps) * leg.Seconds / 2
+	return leg
+}
+
+func cyclingOdometerLeg(before, after float64, leg CyclingLeg) CyclingLeg {
+	delta := after - before
+	if !(before >= 0 && after >= 0) || !validCyclingSpeed(delta/leg.Seconds) {
+		return CyclingLeg{}
+	}
+	// A frozen odometer can fall back to position. An excessive increment
+	// against measured displacement is a discontinuity.
+	gps := leg.DistanceM
+	if leg.HasGPS && delta > gps*1.5+5 {
+		return CyclingLeg{}
+	}
+	if !leg.HasGPS || (delta >= gps*0.65 && delta <= gps*1.35) {
+		leg.DistanceM = delta
 	}
 	return leg
 }
@@ -185,27 +196,8 @@ func plausibleCyclingChange(before, after, seconds float64) bool {
 func (s CyclingStream) removeSpikes(samples []StreamSample, checkAcceleration bool) {
 	var rejectPrevious bool
 	for i := 2; i < len(s.Legs); i++ {
-		before, after := s.Legs[i-1], s.Legs[i]
-		rejectNext := false
-		if before.Valid && after.Valid && before.HasMotion && after.HasMotion {
-			v0, v1 := before.DistanceM/before.Seconds, after.DistanceM/after.Seconds
-			if checkAcceleration && !plausibleCyclingChange(v0, v1, (before.Seconds+after.Seconds)/2) {
-				if v1 > v0 {
-					rejectNext = true
-				} else {
-					rejectPrevious = true
-				}
-			}
-			// A short high-speed excursion that snaps back is a spike
-			// even if its two scalar speeds agree.
-			if before.HasGPS && after.HasGPS && before.Seconds+after.Seconds <= 5 && min(v0, v1) > 12 {
-				a, _ := cyclingPosition(samples[i-2])
-				b, _ := cyclingPosition(samples[i])
-				if HaversineMeters(a, b) < 0.35*(before.DistanceM+after.DistanceM) {
-					rejectPrevious, rejectNext = true, true
-				}
-			}
-		}
+		spikeBefore, rejectNext := cyclingSpike(s.Legs[i-1], s.Legs[i], samples[i-2], samples[i], checkAcceleration)
+		rejectPrevious = rejectPrevious || spikeBefore
 		if rejectPrevious {
 			s.Legs[i-1] = CyclingLeg{}
 		}
@@ -265,4 +257,26 @@ func (s CyclingStream) SpeedSummary() (distanceM, movingS, maxSpeed float64) {
 		}
 	}
 	return distanceM, movingS, maxSpeed
+}
+
+func cyclingSpike(before, after CyclingLeg, start, end StreamSample, checkAcceleration bool) (rejectBefore, rejectAfter bool) {
+	if !before.Valid || !after.Valid || !before.HasMotion || !after.HasMotion {
+		return false, false
+	}
+	v0, v1 := before.DistanceM/before.Seconds, after.DistanceM/after.Seconds
+	seconds := before.Seconds + after.Seconds
+	// A short high-speed excursion that snaps back is a spike even if its
+	// two scalar speeds agree.
+	if before.HasGPS && after.HasGPS && seconds <= 5 && min(v0, v1) > 12 {
+		a, _ := cyclingPosition(start)
+		b, _ := cyclingPosition(end)
+		if HaversineMeters(a, b) < 0.35*(before.DistanceM+after.DistanceM) {
+			return true, true
+		}
+	}
+	if checkAcceleration && !plausibleCyclingChange(v0, v1, seconds/2) {
+		fasterAfter := v1 > v0
+		return !fasterAfter, fasterAfter
+	}
+	return false, false
 }

@@ -209,16 +209,7 @@ func (s *Stats) Heatmap(ctx context.Context, userID domain.UserID, filter port.A
 		if err != nil {
 			return out, err
 		}
-		for _, track := range tracks {
-			if len(zones) > 0 {
-				track.Points = slices.DeleteFunc(slices.Clone(track.Points), func(point domain.GeoPoint) bool {
-					return domain.PointInAnyZone(zones, point.Lat, point.Lon)
-				})
-			}
-			if len(track.Points) > 1 {
-				out.Tracks = append(out.Tracks, track)
-			}
-		}
+		out.Tracks = appendUnmaskedTracks(out.Tracks, tracks, zones)
 	}
 	return out, nil
 }
@@ -241,4 +232,18 @@ func (s *Stats) trackBatch(ctx context.Context, acts []domain.Activity, res doma
 		}
 	}
 	return out, nil
+}
+
+func appendUnmaskedTracks(out, tracks []HeatmapTrack, zones []domain.PrivacyZone) []HeatmapTrack {
+	for _, track := range tracks {
+		if len(zones) > 0 {
+			track.Points = slices.DeleteFunc(slices.Clone(track.Points), func(point domain.GeoPoint) bool {
+				return domain.PointInAnyZone(zones, point.Lat, point.Lon)
+			})
+		}
+		if len(track.Points) > 1 {
+			out = append(out, track)
+		}
+	}
+	return out
 }

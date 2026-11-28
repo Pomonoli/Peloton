@@ -28,11 +28,27 @@ type routeMapPiece struct {
 }
 
 func RecordedRouteMap(ctx context.Context, tracks []RecordedTrack) ([]RecordedRouteMapLine, error) {
+	lines, grid, err := indexRouteMapPieces(ctx, tracks)
+	if err != nil {
+		return nil, err
+	}
+	matches := routeMapMatches{grid: grid, seen: make([]int, len(tracks))}
+	var out []RecordedRouteMapLine
+	for _, line := range lines {
+		out, err = matches.appendLine(ctx, line, out)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func indexRouteMapPieces(ctx context.Context, tracks []RecordedTrack) ([][]routeMapPiece, map[routeCell][]*routeMapPiece, error) {
 	var lines [][]routeMapPiece
 	grid := make(map[routeCell][]*routeMapPiece)
 	for route, track := range tracks {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, line := range track {
 			pieces := splitRouteMapLine(line, route)
@@ -45,51 +61,66 @@ func RecordedRouteMap(ctx context.Context, tracks []RecordedTrack) ([]RecordedRo
 		}
 	}
 
-	var out []RecordedRouteMapLine
-	seen := make([]int, len(tracks))
-	generation := 0
-	var matches []int
-	for _, line := range lines {
-		var current RecordedRouteMapLine
-		for i := range line {
-			if i%1024 == 0 {
-				if err := ctx.Err(); err != nil {
-					return nil, err
-				}
-			}
-			piece := &line[i]
-			generation++
-			seen[piece.route] = generation
-			matches = append(matches[:0], piece.route)
-			cell := routeCellAt(piece.center)
-			for _, offset := range routeNeighborOffsets {
-				for _, other := range grid[routeCell{cell.x + offset.x, cell.y + offset.y, cell.z + offset.z}] {
-					if seen[other.route] == generation || !piece.overlaps(other) {
-						continue
-					}
-					seen[other.route] = generation
-					matches = append(matches, other.route)
-				}
-			}
-			slices.Sort(matches)
-			if !slices.Equal(current.Routes, matches) {
-				if len(current.Points) > 0 {
-					if current.Points[len(current.Points)-1] != piece.start {
-						current.Points = append(current.Points, piece.start)
-					}
-					out = append(out, current)
-				}
-				current = RecordedRouteMapLine{Points: []GeoPoint{piece.start}, Routes: slices.Clone(matches)}
-			}
-			if piece.corner {
-				current.Points = append(current.Points, piece.end)
+	return lines, grid, nil
+}
+
+type routeMapMatches struct {
+	grid       map[routeCell][]*routeMapPiece
+	seen       []int
+	generation int
+	routes     []int
+}
+
+func (m *routeMapMatches) appendLine(ctx context.Context, line []routeMapPiece, out []RecordedRouteMapLine) ([]RecordedRouteMapLine, error) {
+	var current RecordedRouteMapLine
+	for i := range line {
+		if i%1024 == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
 			}
 		}
-		if len(current.Points) > 0 {
-			out = append(out, current)
+		piece := &line[i]
+		routes := m.match(piece)
+		if !slices.Equal(current.Routes, routes) {
+			if len(current.Points) > 0 {
+				current = finishRouteMapLine(current, piece.start)
+				out = append(out, current)
+			}
+			current = RecordedRouteMapLine{Points: []GeoPoint{piece.start}, Routes: slices.Clone(routes)}
+		}
+		if piece.corner {
+			current.Points = append(current.Points, piece.end)
 		}
 	}
+	if len(current.Points) > 0 {
+		out = append(out, current)
+	}
 	return out, nil
+}
+
+func finishRouteMapLine(line RecordedRouteMapLine, end GeoPoint) RecordedRouteMapLine {
+	if line.Points[len(line.Points)-1] != end {
+		line.Points = append(line.Points, end)
+	}
+	return line
+}
+
+func (m *routeMapMatches) match(piece *routeMapPiece) []int {
+	m.generation++
+	m.seen[piece.route] = m.generation
+	m.routes = append(m.routes[:0], piece.route)
+	cell := routeCellAt(piece.center)
+	for _, offset := range routeNeighborOffsets {
+		for _, other := range m.grid[routeCell{cell.x + offset.x, cell.y + offset.y, cell.z + offset.z}] {
+			if m.seen[other.route] == m.generation || !piece.overlaps(other) {
+				continue
+			}
+			m.seen[other.route] = m.generation
+			m.routes = append(m.routes, other.route)
+		}
+	}
+	slices.Sort(m.routes)
+	return m.routes
 }
 
 func (a *routeMapPiece) overlaps(b *routeMapPiece) bool {

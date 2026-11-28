@@ -62,7 +62,7 @@ func fetchCatalog() (catalog, error) {
 		}
 		err = applyStravaEmbed(page, &segment)
 		if err != nil {
-			return catalog{}, fmt.Errorf("Strava segment %s: %w", segment.ID, err)
+			return catalog{}, fmt.Errorf("load Strava segment %s: %w", segment.ID, err)
 		}
 		if err := segment.validate(); err != nil {
 			return catalog{}, err

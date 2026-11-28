@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -18,29 +19,10 @@ func (h *DashboardHandlers) performanceHeatmap(w http.ResponseWriter, r *http.Re
 		return
 	}
 	query := r.URL.Query()
-	viewport := port.HeatmapViewport{}
-	if raw := query.Get("level"); raw != "" {
-		level, err := strconv.Atoi(raw)
-		if err != nil {
-			http.Error(w, "Invalid heatmap level", http.StatusBadRequest)
-			return
-		}
-		viewport.Level = heatmap.Level(level)
-	}
-	if query.Has("west") || query.Has("south") || query.Has("east") || query.Has("north") {
-		bounds := domain.CatalogSegmentBounds{}
-		for _, coord := range []struct {
-			key    string
-			target *float64
-		}{{"west", &bounds.MinLon}, {"south", &bounds.MinLat}, {"east", &bounds.MaxLon}, {"north", &bounds.MaxLat}} {
-			value, err := strconv.ParseFloat(query.Get(coord.key), 64)
-			if err != nil {
-				http.Error(w, "Invalid heatmap viewport", http.StatusBadRequest)
-				return
-			}
-			*coord.target = value
-		}
-		viewport.Bounds = &bounds
+	viewport, problem := parseHeatmapViewport(query)
+	if problem != "" {
+		http.Error(w, problem, http.StatusBadRequest)
+		return
 	}
 
 	data, err := h.PerformanceMaps.Get(ctx, viewer, heatmapMemberIDs(members), dashActivityFilter(query), viewport)
@@ -273,4 +255,30 @@ func heatmapLineVisible(line [2][2]float64, bounds *domain.CatalogSegmentBounds)
 		return west <= bounds.MaxLon && east >= bounds.MinLon
 	}
 	return east >= bounds.MinLon || west <= bounds.MaxLon
+}
+
+func parseHeatmapViewport(query url.Values) (port.HeatmapViewport, string) {
+	viewport := port.HeatmapViewport{}
+	if raw := query.Get("level"); raw != "" {
+		level, err := strconv.Atoi(raw)
+		if err != nil {
+			return viewport, "Invalid heatmap level"
+		}
+		viewport.Level = heatmap.Level(level)
+	}
+	if query.Has("west") || query.Has("south") || query.Has("east") || query.Has("north") {
+		bounds := domain.CatalogSegmentBounds{}
+		for _, coord := range []struct {
+			key    string
+			target *float64
+		}{{"west", &bounds.MinLon}, {"south", &bounds.MinLat}, {"east", &bounds.MaxLon}, {"north", &bounds.MaxLat}} {
+			value, err := strconv.ParseFloat(query.Get(coord.key), 64)
+			if err != nil {
+				return viewport, "Invalid heatmap viewport"
+			}
+			*coord.target = value
+		}
+		viewport.Bounds = &bounds
+	}
+	return viewport, ""
 }

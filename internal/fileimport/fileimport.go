@@ -110,23 +110,27 @@ func parseGPX(raw []byte) (*cairnv1.ActivitySourcePayload, *cairnv1.ActivityStre
 				b.add(samplePoint{})
 			}
 			for _, p := range seg.Pt {
-				t, _ := time.Parse(time.RFC3339, p.Time)
-				power := p.Ext.Power
-				if power == nil {
-					power = p.Ext.PowerInWatts
-				}
-				point := samplePoint{
-					Time: t,
-					Alt:  p.Ele, HR: p.Ext.HR, Cad: p.Ext.Cad, Power: power, Temp: p.Ext.ATemp,
-				}
-				if p.Lat != nil && p.Lon != nil {
-					point.HasLatLon, point.Lat, point.Lon = true, *p.Lat, *p.Lon
-				}
-				b.add(point)
+				b.add(p.sample())
 			}
 		}
 	}
 	return b.finish()
+}
+
+func (p gpxPt) sample() samplePoint {
+	t, _ := time.Parse(time.RFC3339, p.Time)
+	power := p.Ext.Power
+	if power == nil {
+		power = p.Ext.PowerInWatts
+	}
+	point := samplePoint{
+		Time: t,
+		Alt:  p.Ele, HR: p.Ext.HR, Cad: p.Ext.Cad, Power: power, Temp: p.Ext.ATemp,
+	}
+	if p.Lat != nil && p.Lon != nil {
+		point.HasLatLon, point.Lat, point.Lon = true, *p.Lat, *p.Lon
+	}
+	return point
 }
 
 // ---------------------------------------------------------------------------
@@ -454,22 +458,7 @@ func (b *activityBuilder) finishWithin(recordedStart, recordedEnd time.Time) (*c
 	if len(pts) == 0 && recordedStart.IsZero() {
 		return nil, nil, fmt.Errorf("no timestamped track points")
 	}
-	start, end := recordedStart, recordedEnd
-	if len(pts) > 0 {
-		trackStart, trackEnd := pts[0].Time, pts[len(pts)-1].Time
-		if trackEnd.Before(trackStart) {
-			// Keep the recorded order when the final point's clock rolled backwards.
-			trackEnd = trackStart
-			for _, p := range pts {
-				if p.Time.After(trackEnd) {
-					trackEnd = p.Time
-				}
-			}
-		}
-		if recordedStart.IsZero() || recordedStart.After(trackStart) || recordedEnd.Before(trackEnd) {
-			start, end = trackStart, trackEnd
-		}
-	}
+	start, end := trackTimeBounds(pts, recordedStart, recordedEnd)
 
 	typ, disc := mapSport(b.sport)
 	title := b.name
@@ -512,6 +501,26 @@ func (b *activityBuilder) finishWithin(recordedStart, recordedEnd time.Time) (*c
 		Summary:            c.summary(n),
 	}
 	return payload, st, nil
+}
+
+func trackTimeBounds(pts []samplePoint, recordedStart, recordedEnd time.Time) (time.Time, time.Time) {
+	start, end := recordedStart, recordedEnd
+	if len(pts) > 0 {
+		trackStart, trackEnd := pts[0].Time, pts[len(pts)-1].Time
+		if trackEnd.Before(trackStart) {
+			// Keep the recorded order when the final point's clock rolled backwards.
+			trackEnd = trackStart
+			for _, p := range pts {
+				if p.Time.After(trackEnd) {
+					trackEnd = p.Time
+				}
+			}
+		}
+		if recordedStart.IsZero() || recordedStart.After(trackStart) || recordedEnd.Before(trackEnd) {
+			start, end = trackStart, trackEnd
+		}
+	}
+	return start, end
 }
 
 func mapSport(sport string) (cairnv1.ActivityType, cairnv1.Discipline) {

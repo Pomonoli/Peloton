@@ -13,6 +13,22 @@ func EstimateGPSMovingTime(samples []StreamSample, duration time.Duration, activ
 	if duration < 6*time.Second || len(samples) < 3 {
 		return 0, false
 	}
+	gps := gpsTimingLegs(samples)
+	timing := movingTimeEstimate{active: active}
+	gps.Sections(func(start, end int) {
+		timing.addSection(samples, gps.Legs, start, end)
+	})
+
+	// A few points inside a much longer activity cannot replace source time.
+	// Small gaps are omitted, and enough coverage must remain to estimate.
+	if timing.observed < 6*time.Second || timing.observed.Seconds() < .7*duration.Seconds() ||
+		timing.observed > duration+time.Second {
+		return 0, false
+	}
+	return min(timing.moving.Round(time.Second), duration.Truncate(time.Second)), true
+}
+
+func gpsTimingLegs(samples []StreamSample) CyclingStream {
 	gps := CyclingStream{Legs: make([]CyclingLeg, len(samples))}
 	maxGap := cyclingGapLimit(samples)
 	for i := 1; i < len(samples); i++ {
@@ -35,56 +51,57 @@ func EstimateGPSMovingTime(samples []StreamSample, duration time.Duration, activ
 	// either side. Reject round trips and impossible speeds for timing.
 	gps.removeSpikes(samples, false)
 
-	var moving, observed time.Duration
-	var coveredUntil time.Time
-	timer := 0
-	gps.Sections(func(start, end int) {
-		var inMotion bool
-		left, right := start, start
-		stillUntil := start
-		var sustainedStop bool
-		var path float64
-		for i := start + 1; i < end; i++ {
-			if i > stillUntil {
-				stillUntil = i - 1
-				for stillUntil+1 < end && gps.Legs[stillUntil+1].DistanceM <= .3*gps.Legs[stillUntil+1].Seconds {
-					stillUntil++
-				}
-				sustainedStop = samples[stillUntil].Timestamp.Sub(samples[i-1].Timestamp) >= 5*time.Second
-			}
-			// Smooth around the interval midpoint. Use time, so a sparse
-			// track and a 1 Hz track have comparable stop detection.
-			mid := samples[i-1].Timestamp.Add(samples[i].Timestamp.Sub(samples[i-1].Timestamp) / 2)
-			for right < i || (right+1 < end && samples[right+1].Timestamp.Sub(mid) <= 4*time.Second) {
-				right++
-				path += gps.Legs[right].DistanceM
-			}
-			for left < i-1 && mid.Sub(samples[left].Timestamp) > 4*time.Second {
-				left++
-				path -= gps.Legs[left].DistanceM
-			}
-			inMotion = !sustainedStop && movingGPSWindow(samples[left], samples[right], path, inMotion)
-			endTime := samples[i].Timestamp
-			if !endTime.After(coveredUntil) {
-				continue
-			}
-			startTime := laterTime(samples[i-1].Timestamp, coveredUntil)
-			dt := activeLegDuration(startTime, endTime, active, &timer)
-			coveredUntil = endTime
-			observed += dt
-			if inMotion {
-				moving += dt
-			}
-		}
-	})
+	return gps
+}
 
-	// A few points inside a much longer activity cannot replace source time.
-	// Small gaps are omitted, and enough coverage must remain to estimate.
-	if observed < 6*time.Second || observed.Seconds() < .7*duration.Seconds() ||
-		observed > duration+time.Second {
-		return 0, false
+type movingTimeEstimate struct {
+	active           []RecordingInterval
+	moving, observed time.Duration
+	coveredUntil     time.Time
+	timer            int
+}
+
+func (m *movingTimeEstimate) addSection(samples []StreamSample, legs []CyclingLeg, start, end int) {
+	var inMotion bool
+	left, right := start, start
+	stillUntil := start
+	var sustainedStop bool
+	var path float64
+	for i := start + 1; i < end; i++ {
+		if i > stillUntil {
+			stillUntil = i - 1
+			for stillUntil+1 < end && legs[stillUntil+1].DistanceM <= .3*legs[stillUntil+1].Seconds {
+				stillUntil++
+			}
+			sustainedStop = samples[stillUntil].Timestamp.Sub(samples[i-1].Timestamp) >= 5*time.Second
+		}
+		// Smooth around the interval midpoint. Use time, so a sparse
+		// track and a 1 Hz track have comparable stop detection.
+		mid := samples[i-1].Timestamp.Add(samples[i].Timestamp.Sub(samples[i-1].Timestamp) / 2)
+		for right < i || (right+1 < end && samples[right+1].Timestamp.Sub(mid) <= 4*time.Second) {
+			right++
+			path += legs[right].DistanceM
+		}
+		for left < i-1 && mid.Sub(samples[left].Timestamp) > 4*time.Second {
+			left++
+			path -= legs[left].DistanceM
+		}
+		inMotion = !sustainedStop && movingGPSWindow(samples[left], samples[right], path, inMotion)
+		m.addInterval(samples[i-1].Timestamp, samples[i].Timestamp, inMotion)
 	}
-	return min(moving.Round(time.Second), duration.Truncate(time.Second)), true
+}
+
+func (m *movingTimeEstimate) addInterval(start, end time.Time, inMotion bool) {
+	if !end.After(m.coveredUntil) {
+		return
+	}
+	start = laterTime(start, m.coveredUntil)
+	dt := activeLegDuration(start, end, m.active, &m.timer)
+	m.coveredUntil = end
+	m.observed += dt
+	if inMotion {
+		m.moving += dt
+	}
 }
 
 func movingGPSWindow(a, b StreamSample, path float64, inMotion bool) bool {

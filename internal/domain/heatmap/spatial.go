@@ -184,12 +184,7 @@ func Aggregate(samples []domain.StreamSample) [3][]Bin {
 	var out [3][]Bin
 	readings := make([]reading, len(samples))
 	for i, s := range samples {
-		if !within(s.Latitude, -MaxLatitude, MaxLatitude) || !within(s.Longitude, -180, 180) ||
-			(*s.Latitude == 0 && *s.Longitude == 0) {
-			continue
-		}
-		readings[i] = reading{point: domain.GeoPoint{Lat: *s.Latitude, Lon: *s.Longitude}, projected: Project(*s.Longitude, *s.Latitude),
-			altitude: smoothAltitude(samples, i), valid: true}
+		readings[i] = projectReading(samples, i, s)
 	}
 	validated := domain.ValidateCyclingStream(samples)
 	smoothGPS(readings, samples, validated.Legs)
@@ -206,50 +201,69 @@ func Aggregate(samples []domain.StreamSample) [3][]Bin {
 	}
 	var traveled float64
 	for i := 1; i < len(samples); i++ {
-		a, b := samples[i-1], samples[i]
-		pa, pb := readings[i-1], readings[i]
-		legTime := validated.Legs[i]
 		distance := legs[i]
 		if distance == 0 {
-			if !legTime.Valid {
-				for _, previous := range visits {
-					clear(previous)
-				}
-			}
+			resetHeatmapVisits(visits, validated.Legs[i].Valid)
 			continue
 		}
-		dx, dy := pb.projected.X-pa.projected.X, pb.projected.Y-pa.projected.Y
-		// Split the world copy at the antimeridian before walking the grid.
-		if math.Abs(dx) > WorldHalf {
-			dx -= math.Copysign(2*WorldHalf, dx)
-		}
-		axisIndex := direction(dx, dy)
-		axis := directions[axisIndex]
-		altitude := mean(pa.altitude, pb.altitude)
-		gradient := slope(readings, legs, i)
-		if gradient == nil && a.Grade != nil && b.Grade != nil {
-			gradient = mean(smoothGrade(samples, i-1), smoothGrade(samples, i))
-		}
-		leg := contribution{distance: distance, time: legTime.Seconds, hr: meanInt(a.HeartRateBpm, b.HeartRateBpm, 25, 250),
-			power: meanInt(a.PowerW, b.PowerW, 0, 3000), cadence: meanInt(a.Cadence, b.Cadence, 0, 255),
-			altitude: altitude, gradient: gradient, traveled: traveled}
-		for level := range levels {
-			bins, previous := levels[level], visits[level]
-			rasterize(pa.projected, dx, dy, axis, uint8(axisIndex), Level(level), func(key Key, u0, u1, cross, from, to float64) {
-				bin := bins[key]
-				if bin == nil {
-					bin = &Bin{Key: key, MinU: math.Inf(1), MaxU: math.Inf(-1)}
-					bins[key] = bin
-				}
-				bin.record(previous, leg, u0, u1, cross, from, to)
-			})
-		}
+		leg := heatmapContribution(samples, readings, legs, i, validated.Legs[i].Seconds, traveled)
+		recordHeatmapLeg(readings[i-1].projected, readings[i].projected, levels, visits, leg)
 		traveled += distance
 	}
 	for level := range levels {
 		out[level] = Ordered(levels[level])
 	}
 	return out
+}
+
+func projectReading(samples []domain.StreamSample, i int, s domain.StreamSample) reading {
+	if !within(s.Latitude, -MaxLatitude, MaxLatitude) || !within(s.Longitude, -180, 180) ||
+		(*s.Latitude == 0 && *s.Longitude == 0) {
+		return reading{}
+	}
+	return reading{point: domain.GeoPoint{Lat: *s.Latitude, Lon: *s.Longitude}, projected: Project(*s.Longitude, *s.Latitude),
+		altitude: smoothAltitude(samples, i), valid: true}
+}
+
+func resetHeatmapVisits(visits [3]map[Key]visit, validLeg bool) {
+	if validLeg {
+		return
+	}
+	for _, previous := range visits {
+		clear(previous)
+	}
+}
+
+func heatmapContribution(samples []domain.StreamSample, readings []reading, legs []float64, i int, seconds, traveled float64) contribution {
+	a, b := samples[i-1], samples[i]
+	gradient := slope(readings, legs, i)
+	if gradient == nil && a.Grade != nil && b.Grade != nil {
+		gradient = mean(smoothGrade(samples, i-1), smoothGrade(samples, i))
+	}
+	return contribution{
+		distance: legs[i], time: seconds, hr: meanInt(a.HeartRateBpm, b.HeartRateBpm, 25, 250),
+		power: meanInt(a.PowerW, b.PowerW, 0, 3000), cadence: meanInt(a.Cadence, b.Cadence, 0, 255),
+		altitude: mean(readings[i-1].altitude, readings[i].altitude), gradient: gradient, traveled: traveled,
+	}
+}
+
+func recordHeatmapLeg(a, b Point, levels [3]map[Key]*Bin, visits [3]map[Key]visit, leg contribution) {
+	dx, dy := b.X-a.X, b.Y-a.Y
+	// Split the world copy at the antimeridian before walking the grid.
+	if math.Abs(dx) > WorldHalf {
+		dx -= math.Copysign(2*WorldHalf, dx)
+	}
+	axis := direction(dx, dy)
+	for level, bins := range levels {
+		rasterize(a, dx, dy, directions[axis], axis, Level(level), func(key Key, u0, u1, cross, from, to float64) {
+			bin := bins[key]
+			if bin == nil {
+				bin = &Bin{Key: key, MinU: math.Inf(1), MaxU: math.Inf(-1)}
+				bins[key] = bin
+			}
+			bin.record(visits[level], leg, u0, u1, cross, from, to)
+		})
+	}
 }
 
 // Blend only small cross-track deviations toward the neighboring points.
@@ -285,9 +299,13 @@ func smoothGPS(readings []reading, samples []domain.StreamSample, legs []domain.
 
 func within(v *float64, lower, upper float64) bool { return v != nil && *v >= lower && *v <= upper }
 
-func direction(dx, dy float64) int {
+func direction(dx, dy float64) uint8 {
 	a := int(math.Round(math.Atan2(dy, dx) * 4 / math.Pi))
-	return (a + 4) % 4
+	axis := (a + 4) % len(directions)
+	if axis < 0 || axis > 3 {
+		return 0
+	}
+	return uint8(axis)
 }
 
 func mean(a, b *float64) *float64 {
@@ -352,23 +370,17 @@ func slope(points []reading, legs []float64, i int) *float64 {
 	}
 	lo, hi := i-1, i
 	distance := legs[i]
-	for distance < 35 && (lo > 0 || hi < len(points)-1) {
-		var extended bool
-		if lo > 0 {
-			if d := legs[lo]; d > 0 && points[lo-1].altitude != nil {
-				lo--
-				distance += d
-				extended = true
-			}
+	for distance < 35 {
+		previousLo, previousHi := lo, hi
+		if lo > 0 && hasClimbReading(points[lo-1], legs[lo]) {
+			distance += legs[lo]
+			lo--
 		}
-		if hi < len(points)-1 {
-			if d := legs[hi+1]; d > 0 && points[hi+1].altitude != nil {
-				hi++
-				distance += d
-				extended = true
-			}
+		if hi+1 < len(points) && hasClimbReading(points[hi+1], legs[hi+1]) {
+			hi++
+			distance += legs[hi]
 		}
-		if !extended {
+		if lo == previousLo && hi == previousHi {
 			break
 		}
 	}
@@ -380,6 +392,10 @@ func slope(points []reading, legs []float64, i int) *float64 {
 		return nil
 	}
 	return &grade
+}
+
+func hasClimbReading(point reading, legDistance float64) bool {
+	return legDistance > 0 && point.altitude != nil
 }
 
 type contribution struct {

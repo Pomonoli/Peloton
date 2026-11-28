@@ -172,10 +172,8 @@ func (c *Connections) importPage(ctx context.Context, state *domain.GarminSync, 
 	if session.Key == "" {
 		return port.ErrGarminUnauthorized
 	}
-	if !session.ExpiresAt.After(c.now().Add(time.Minute)) {
-		if err := c.renew(ctx, session); err != nil {
-			return err
-		}
+	if err := c.renewIfExpiring(ctx, session); err != nil {
+		return err
 	}
 	var from time.Time
 	if state.Watermark != nil {
@@ -239,32 +237,49 @@ func (c *Connections) importRide(ctx context.Context, state *domain.GarminSync, 
 	if err != nil {
 		return err
 	}
-	if !exists {
-		file, err := authorized(ctx, c, session, func(token string) (port.UploadInput, error) {
-			return c.API.Original(ctx, token, ride.ID)
-		})
-		if err != nil && !errors.Is(err, port.ErrGarminNoFile) {
-			return err
-		}
-		stream, err = c.Ingester.IngestRide(ctx, *state, ride, file)
-		if errors.Is(err, port.ErrGarminIgnored) {
-			return nil
-		}
-		if errors.Is(err, port.ErrGarminInvalidRide) {
-			state.Skipped++
-			return nil
-		}
-		if err != nil {
-			return err
-		}
+	if exists {
+		countRide(state, stream, true)
+		return nil
 	}
+	return c.ingestNewRide(ctx, state, session, ride)
+}
+
+func countRide(state *domain.GarminSync, stream, exists bool) {
 	if !state.HistoryComplete {
 		state.HistoryRides++
 	}
 	if !stream && (!exists || !state.HistoryComplete) {
 		state.SummaryOnly++
 	}
+}
+
+func (c *Connections) ingestNewRide(ctx context.Context, state *domain.GarminSync, session *domain.GarminSession, ride domain.GarminActivity) error {
+	file, err := authorized(ctx, c, session, func(token string) (port.UploadInput, error) {
+		return c.API.Original(ctx, token, ride.ID)
+	})
+	if err != nil && !errors.Is(err, port.ErrGarminNoFile) {
+		return err
+	}
+	stream, err := c.Ingester.IngestRide(ctx, *state, ride, file)
+	if errors.Is(err, port.ErrGarminIgnored) {
+		return nil
+	}
+	if errors.Is(err, port.ErrGarminInvalidRide) {
+		state.Skipped++
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	countRide(state, stream, false)
 	return nil
+}
+
+func (c *Connections) renewIfExpiring(ctx context.Context, session *domain.GarminSession) error {
+	if session.ExpiresAt.After(c.now().Add(time.Minute)) {
+		return nil
+	}
+	return c.renew(ctx, session)
 }
 
 func (c *Connections) renew(ctx context.Context, session *domain.GarminSession) error {

@@ -35,11 +35,7 @@ func (b TrainingStressBackfill) Run(ctx context.Context, log *slog.Logger) {
 		case err != nil:
 			log.Warn("training stress backfill batch failed", "error", err)
 		case advanced && state.Completed:
-			log.Info("training stress backfill completed", "scanned", state.Scanned, "repaired", state.Repaired,
-				"remaining_missing", state.Missing, "missing_with_moving_time", state.MissingWithDuration)
-			if state.MissingWithDuration > 0 {
-				log.Warn("activities with moving time still lack a training stress score", "count", state.MissingWithDuration)
-			}
+			logTrainingStressCompletion(log, state)
 		case advanced:
 			log.Info("training stress backfill progress", "owner", state.Owner, "scanned", state.Scanned,
 				"repaired", state.Repaired, "missing_in_processed_activities", state.Missing,
@@ -69,22 +65,7 @@ func (b TrainingStressBackfill) Step(ctx context.Context) (state port.TrainingSt
 			return err
 		}
 		advanced = true
-		if state.Activity == (domain.ActivityID{}) {
-			next, err := b.Repo.NextTrainingStressOwner(ctx, state.Owner)
-			if err != nil {
-				return err
-			}
-			if next == (domain.UserID{}) {
-				state.Missing, state.MissingWithDuration, err = b.Repo.CountMissingTrainingStress(ctx)
-				if err != nil {
-					return err
-				}
-				state.Completed = true
-				return b.Repo.SaveTrainingStressBackfill(ctx, state)
-			}
-			state.Owner = next
-		}
-		if err := b.repairOwnerBatch(ctx, &state); err != nil {
+		if err := b.advanceTrainingStress(ctx, &state); err != nil {
 			return err
 		}
 		return b.Repo.SaveTrainingStressBackfill(ctx, state)
@@ -124,4 +105,31 @@ func (b TrainingStressBackfill) repairOwnerBatch(ctx context.Context, state *por
 		state.Activity = domain.ActivityID{}
 	}
 	return nil
+}
+
+func logTrainingStressCompletion(log *slog.Logger, state port.TrainingStressBackfillState) {
+	log.Info("training stress backfill completed", "scanned", state.Scanned, "repaired", state.Repaired,
+		"remaining_missing", state.Missing, "missing_with_moving_time", state.MissingWithDuration)
+	if state.MissingWithDuration > 0 {
+		log.Warn("activities with moving time still lack a training stress score", "count", state.MissingWithDuration)
+	}
+}
+
+func (b TrainingStressBackfill) advanceTrainingStress(ctx context.Context, state *port.TrainingStressBackfillState) error {
+	if state.Activity != (domain.ActivityID{}) {
+		return b.repairOwnerBatch(ctx, state)
+	}
+	next, err := b.Repo.NextTrainingStressOwner(ctx, state.Owner)
+	if err != nil {
+		return err
+	}
+	if next == (domain.UserID{}) {
+		state.Missing, state.MissingWithDuration, err = b.Repo.CountMissingTrainingStress(ctx)
+		if err == nil {
+			state.Completed = true
+		}
+		return err
+	}
+	state.Owner = next
+	return b.repairOwnerBatch(ctx, state)
 }

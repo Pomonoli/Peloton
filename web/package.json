@@ -63,5 +63,11 @@
   },
   "imports": {
     "#lib/*": "./src/lib/*"
+  },
+  "overrides": {
+    "license-checker-rseidelsohn": {
+      "glob": "14.0.6",
+      "minimatch": "11.0.9"
+    }
   }
 }

@@ -53,7 +53,7 @@ func (c *Client) ExchangeKey(ctx context.Context, key string) (domain.GarminSess
 	token := strings.TrimSpace(string(body))
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
-		return domain.GarminSession{}, errors.New("Garmin returned an invalid access token")
+		return domain.GarminSession{}, errors.New("invalid Garmin access token")
 	}
 	// This token comes directly from Garmin over HTTPS. The expiry is used
 	// only to schedule refresh. Garmin validates the token on each call.
@@ -62,7 +62,7 @@ func (c *Client) ExchangeKey(ctx context.Context, key string) (domain.GarminSess
 		Expiry int64 `json:"exp"`
 	}
 	if err != nil || json.Unmarshal(payload, &claims) != nil || claims.Expiry <= 0 {
-		return domain.GarminSession{}, errors.New("Garmin returned an invalid token expiry")
+		return domain.GarminSession{}, errors.New("invalid expiry in Garmin access token")
 	}
 	return domain.GarminSession{Key: key, Token: token, ExpiresAt: time.Unix(claims.Expiry, 0).UTC()}, nil
 }
@@ -76,10 +76,10 @@ func (c *Client) ProfileHandle(ctx context.Context, token string) (string, error
 		DisplayName string `json:"displayName"`
 	}
 	if err := json.Unmarshal(body, &profile); err != nil {
-		return "", errors.New("Garmin returned an invalid profile")
+		return "", errors.New("invalid Garmin profile")
 	}
 	if profile.DisplayName == "" {
-		return "", errors.New("Garmin did not return an account handle")
+		return "", errors.New("account handle missing from Garmin profile")
 	}
 	return profile.DisplayName, nil
 }
@@ -98,7 +98,7 @@ func (c *Client) Rides(ctx context.Context, token string, from, through time.Tim
 	}
 	var rows []activitySummary
 	if err := json.Unmarshal(body, &rows); err != nil || rows == nil || len(rows) > limit {
-		return nil, errors.New("Garmin returned an invalid activity page")
+		return nil, errors.New("invalid Garmin activity page")
 	}
 	rides := make([]domain.GarminActivity, 0, len(rows))
 	for _, row := range rows {
@@ -228,7 +228,7 @@ func (c *Client) request(ctx context.Context, method, endpoint, auth, accept str
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, errors.New("Garmin Connect is unreachable")
+		return nil, errors.New("could not reach Garmin Connect")
 	}
 	defer func() { _ = res.Body.Close() }()
 	switch {
@@ -241,7 +241,7 @@ func (c *Client) request(ctx context.Context, method, endpoint, auth, accept str
 		return nil, port.ErrGarminNoFile
 	case res.StatusCode != http.StatusOK:
 		// Error bodies can contain sensitive upstream data.
-		return nil, fmt.Errorf("Garmin returned HTTP %d", res.StatusCode)
+		return nil, fmt.Errorf("unexpected HTTP status from Garmin: %d", res.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, maxBytes+1))
 	if err != nil {
@@ -251,7 +251,7 @@ func (c *Client) request(ctx context.Context, method, endpoint, auth, accept str
 		if download {
 			return nil, port.ErrGarminNoFile
 		}
-		return nil, errors.New("Garmin response exceeded the size limit")
+		return nil, errors.New("response from Garmin exceeded the size limit")
 	}
 	if download && len(body) == 0 {
 		return nil, port.ErrGarminNoFile
