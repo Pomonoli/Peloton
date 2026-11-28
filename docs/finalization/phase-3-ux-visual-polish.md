@@ -73,6 +73,18 @@ Chromium 156 used responsive viewport emulation at 320 × 568, 390 × 844, 430 �
 | Dependency and secret checks | Go vulnerability checks and npm audit reported zero vulnerabilities. License, module tidiness, dependency-use and redacted secret checks passed. |
 | Production Docker image | Built successfully for linux/amd64 with Go 1.27.4. The version command passed with the distroless image configured for UID and GID 65532. The workspace proxy CA was mounted as a BuildKit secret in dependency steps and compiler scratch used a temporary filesystem. The build contained the final source-detach update. Image ID `sha256:06b19aaa9c296b0a42d1012c7088bc9748e2daf7cf93497baae02132d5d5693f`. |
 
+## System account rider eligibility
+
+The dedicated username `admin` is excluded from the Riders directory, member lookups and profiles, Heatmap and Territory, segment attempts and leaderboards, Favorite Routes, community Records, Head-to-Head, Speed vs Distance and activity feeds selected by rider. Backend member resolution and SQL aggregations share the same username rule. Rider pickers use the backend directory, replacing the former Riders-page filter and removing defaults that could reintroduce the system account.
+
+Administrative permissions are independent of cycling eligibility. The system account retains sign-in, Admin → Users and private access to its own rides. Regular riders with administrative permissions remain eligible wherever their activity is visible under the existing moderation, provider and geographic privacy rules. No account, recording or source was removed.
+
+Existing recorded route IDs and stored matches are preserved. When the stored representative belongs to the system account, Favorite Routes uses an eligible matched ride for the displayed track, name and export. Counts, recent rides, featured riders and best speeds use eligible rides. Existing segment efforts also use current rider eligibility when the application reads their instance ranks.
+
+- PostgreSQL regression tests verified the system and a named admin account with real cycling data. They checked username and ID lookups, sign-in and user management, private activity access, map and route results, segment ranks and counts, community Records, comparisons and member activity filters.
+- All six Chromium suites passed on the updated static build. Heatmap, Head-to-Head and Speed vs Distance include dedicated system-account sessions that exercise the eligible rider pickers.
+- The complete `make check` gate passed with 73.6% Go statement coverage against the 57% floor and 294 passing Vitest tests. Go and npm audit found zero vulnerabilities. Fleetlint reported the existing architecture-document warning.
+
 ## Remaining limitations
 
 - External weather and basemap requests from Chromium encountered the managed browser’s certificate trust error. Fixture suites exercised maps and chart flows with deterministic tiles or styles, weather and router responses. Retest real basemap and weather access in the deployment’s browser and network environment.
@@ -88,7 +100,8 @@ Chromium 156 used responsive viewport emulation at 320 × 568, 390 × 844, 430 �
 
 - Starting main [`92e6a45`](https://github.com/Pomonoli/Peloton/commit/92e6a45c6ef13b5f01a7e386f8cec725f356b090)
 - UX implementation and regressions [`178ec2f`](https://github.com/Pomonoli/Peloton/commit/178ec2f622ce198b02b34f5e64c1fa338f65d9bb)
+- System account rider eligibility [`87b95e8`](https://github.com/Pomonoli/Peloton/commit/87b95e82fa2266ad490568561adcaf8170c1e44b)
 
 ## Assessment
 
-**PASS WITH LIMITATIONS.** The responsive and interaction changes passed the required suites, the complete quality gate and the production image build. The remaining checks concern external service interoperability and physical devices.
+**PASS WITH LIMITATIONS.** The responsive and interaction changes passed the required suites, the complete quality gate and the production image build. The system-account correction passed the rerun of the complete quality gate and all six Chromium suites. The remaining checks concern external service interoperability and physical devices.
