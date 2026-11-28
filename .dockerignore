@@ -23,6 +23,8 @@ deploy/k8s/secrets.yaml
 web/node_modules
 web/build
 web/.svelte-kit
+web/src/lib/paraglide
+web/src/lib/proto
 web/.env
 web/.env.*
 

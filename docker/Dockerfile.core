@@ -25,21 +25,23 @@ ARG BUILD_BASE=ghcr.io/opencairn-org/cairn-build-base:1
 FROM ${BUILD_BASE} AS proto
 
 WORKDIR /src
-COPY api ./api
-RUN cd api/proto && buf generate
+RUN --mount=type=bind,source=api,target=/src/api \
+    cd api/proto && buf generate
 
 # ---- stage 2: build the static SPA -----------------------------------------
 FROM ${BUILD_BASE} AS web
 
 WORKDIR /web
 COPY web/.npmrc web/package.json web/package-lock.json ./
-RUN npm ci
-COPY web/ ./
-COPY internal/branding/brand.json /internal/branding/brand.json
-# The TS proto stubs (#lib/proto) are not committed — take them from the proto stage.
-COPY --from=proto /src/web/src/lib/proto ./src/lib/proto
-# adapter-static SPA (CAIRN_WEB_TARGET=static, vite --mode spa) → ./build
-RUN npm run build:static
+RUN --mount=type=cache,target=/root/.npm npm ci
+# Mount the source and generated stubs for the build step. Only /web/build
+# is copied to the Go stage.
+RUN --mount=type=bind,source=web,target=/source/web \
+    --mount=type=bind,source=internal/branding/brand.json,target=/internal/branding/brand.json \
+    --mount=from=proto,source=/src/web/src/lib/proto,target=/generated/proto \
+    cp -a /source/web/. . \
+    && cp -a /generated/proto src/lib/proto \
+    && npm run build:static
 
 # ---- stage 3: compile the Go binary with the SPA embedded ------------------
 FROM ${BUILD_BASE} AS build
@@ -48,25 +50,15 @@ FROM ${BUILD_BASE} AS build
 ENV GOTOOLCHAIN=auto
 WORKDIR /src
 
-# Module graph first for layer caching.
-COPY go.mod go.sum ./
-RUN go mod download
-
-# Go source, committed protobuf stubs and API schemas.
-COPY cmd ./cmd
-COPY internal ./internal
-COPY gen/proto ./gen/proto
-COPY api ./api
-
-# Replace the committed placeholder with the real SPA build, then embed it.
-RUN rm -rf internal/adapter/primary/web/dist
-COPY --from=web /web/build internal/adapter/primary/web/dist
-
 ARG VERSION=docker
 ARG COMMIT=
-# Static, stripped, CGO-free → runs on distroless/static. -tags embedweb makes
-# the one binary serve the SPA too.
-RUN CGO_ENABLED=0 GOOS=linux go build \
+# Go compiles the committed protobuf stubs and embeds the built SPA.
+# Source and compiler caches are build-time mounts. The binary is CGO-free.
+RUN --mount=type=bind,target=/src \
+    --mount=from=web,source=/web/build,target=/src/internal/adapter/primary/web/dist \
+    --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=linux go build \
     -trimpath -tags embedweb \
     -ldflags="-s -w -X main.Version=${VERSION} -X main.Commit=${COMMIT} -X main.BuildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     -o /out/cairn ./cmd/server
