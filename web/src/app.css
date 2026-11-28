@@ -222,6 +222,20 @@
 	filter: invert(1);
 }
 
+.maplibregl-map
+	:is(.maplibregl-ctrl button, .maplibregl-ctrl a, .maplibregl-ctrl-attrib-button):focus-visible,
+.maplibregl-map .maplibregl-canvas:focus-visible {
+	outline: 2px solid var(--accent-primary);
+	outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+	.maplibregl-map .maplibregl-ctrl-group button {
+		width: 2.5rem;
+		height: 2.5rem;
+	}
+}
+
 .uplot .u-cursor-x,
 .uplot .u-cursor-y {
 	border-color: var(--plot-cursor);

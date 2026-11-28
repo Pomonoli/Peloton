@@ -9,10 +9,12 @@
 	let specs = $state<Spec[]>([]);
 	let entries = $state<Entry[]>([]);
 	let loading = $state(true);
+	let loadFailed = $state(false);
 	let error = $state<string | null>(null);
+	let pending = $state(false);
 
 	// per-metric "add entry" draft, keyed by metric key
-	let draft = $state<Record<string, { date: string; value: string }>>({});
+	let draft = $state<Record<string, { date: string; value: number | undefined }>>({});
 	let recalcBusy = $state(false);
 	let recalcMsg = $state<string | null>(null);
 
@@ -29,11 +31,11 @@
 		},
 		threshold_hr: {
 			what: 'Lactate-threshold heart rate — the HR you can sustain at roughly a 1-hour all-out effort.',
-			used: 'The reference for heart-rate-based TSS, used for runs and any activity without power: Intensity = avgHR ÷ threshold HR.'
+			used: 'For rides without usable power, average heart rate relative to this threshold can estimate training stress.'
 		},
 		max_hr: {
 			what: 'Highest observed heart rate.',
-			used: 'Bounds and sanity-checks HR-based intensity, and anchors heart-rate training zones. Not used directly for TSS yet, but informs zone displays.'
+			used: 'Used as a fallback for heart-rate training zones when a threshold heart rate is unavailable.'
 		},
 		resting_hr: {
 			what: 'Heart rate at complete rest (e.g. on waking).',
@@ -41,32 +43,33 @@
 		},
 		weight_kg: {
 			what: 'Body weight.',
-			used: 'Turns power into power-to-weight (W/kg) — the number that actually predicts climbing/road performance — and improves calorie and running-power estimates. It drifts, so dating it keeps old activities accurate.'
+			used: 'Weight helps estimate cycling power. Date each measurement so Peloton can use the right weight for past rides.'
 		},
 		height_cm: {
 			what: 'Body height.',
-			used: 'Feeds BMI and physiological estimates (e.g. running economy, body-surface models for heat/calorie math). Rarely changes, but kept here so the profile is complete.'
+			used: 'A dated measurement in your athlete profile.'
 		},
 		threshold_pace: {
 			what: 'Threshold running pace — sustainable pace for ~1 hour (entered as seconds per km).',
-			used: 'The reference for pace-based running TSS (rTSS), the run equivalent of FTP for sports where you track speed rather than power.'
+			used: 'This measurement is stored in your athlete profile.'
 		}
 	};
 
 	async function load() {
 		loading = true;
+		loadFailed = false;
 		try {
 			const res = await fetch('/api/athlete/metrics');
-			if (res.ok) {
-				const d = await res.json();
-				specs = d.specs ?? [];
-				entries = d.entries ?? [];
-				for (const s of specs) if (!draft[s.key]) draft[s.key] = { date: today(), value: '' };
-			}
+			if (!res.ok) throw new Error();
+			const d = await res.json();
+			specs = d.specs ?? [];
+			entries = d.entries ?? [];
+			for (const s of specs) if (!draft[s.key]) draft[s.key] = { date: today(), value: undefined };
 		} catch {
-			/* ignore */
+			loadFailed = true;
+		} finally {
+			loading = false;
 		}
-		loading = false;
 	}
 
 	onMount(load);
@@ -80,46 +83,54 @@
 	});
 
 	async function add(spec: Spec) {
+		if (pending) return;
 		error = null;
 		const d = draft[spec.key];
-		const value = parseFloat(d?.value ?? '');
-		if (!d?.date || isNaN(value)) {
-			error = `Enter a date and a ${spec.label.toLowerCase()} value.`;
-			return;
-		}
+		if (!d?.date || d.value == null) return;
+		pending = true;
 		try {
 			const res = await fetch('/api/athlete/metrics', {
 				method: 'PUT',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ key: spec.key, effective_date: d.date, value })
+				body: JSON.stringify({ key: spec.key, effective_date: d.date, value: d.value })
 			});
-			if (!res.ok) throw new Error((await res.text()).trim());
-			draft[spec.key] = { date: today(), value: '' };
+			if (!res.ok) throw new Error();
+			draft[spec.key] = { date: today(), value: undefined };
 			await load();
-		} catch (e) {
-			error = (e as Error).message;
+		} catch {
+			error = m.account_athlete_save_failed();
+		} finally {
+			pending = false;
 		}
 	}
 
 	async function remove(id: string) {
+		if (pending) return;
+		error = null;
+		pending = true;
 		try {
-			await fetch(`/api/athlete/metrics/${id}`, { method: 'DELETE' });
+			const res = await fetch(`/api/athlete/metrics/${id}`, { method: 'DELETE' });
+			if (!res.ok) throw new Error();
 			await load();
 		} catch {
-			/* ignore */
+			error = m.account_athlete_remove_failed();
+		} finally {
+			pending = false;
 		}
 	}
 
 	async function recalculate() {
+		if (recalcBusy || pending) return;
 		recalcBusy = true;
 		recalcMsg = null;
+		error = null;
 		try {
 			const res = await fetch('/api/athlete/recalculate', { method: 'POST' });
-			if (!res.ok) throw new Error((await res.text()).trim());
+			if (!res.ok) throw new Error();
 			const d = await res.json();
 			recalcMsg = `Recalculated ${d.recomputed} activities · ${d.training_load_days} training-load days updated.`;
-		} catch (e) {
-			recalcMsg = `Failed: ${(e as Error).message}`;
+		} catch {
+			error = m.account_athlete_recalculate_failed();
 		} finally {
 			recalcBusy = false;
 		}
@@ -151,21 +162,31 @@
 		<button
 			type="button"
 			onclick={recalculate}
-			disabled={recalcBusy}
-			class="rounded bg-accent-500 px-3 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-600 disabled:opacity-50"
+			disabled={recalcBusy || pending || loading || loadFailed}
+			class="action action-primary"
 		>
 			{recalcBusy ? 'Recalculating…' : 'Recalculate training load'}
 		</button>
-		{#if recalcMsg}<span class="text-xs text-zinc-400">{recalcMsg}</span>{/if}
+		{#if recalcMsg}<span role="status" class="text-xs text-zinc-400">{recalcMsg}</span>{/if}
 	</div>
 	{#if error}
-		<div class="rounded border border-red-700/50 bg-red-950/30 px-3 py-2 text-xs text-red-300">
+		<div
+			role="alert"
+			class="rounded border border-red-700/50 bg-red-950/30 px-3 py-2 text-xs text-red-300"
+		>
 			{error}
 		</div>
 	{/if}
 
 	{#if loading}
-		<div class="text-sm text-zinc-500">Loading…</div>
+		<p class="surface state-panel" role="status">{m.ride_loading()}</p>
+	{:else if loadFailed}
+		<div class="surface state-panel flex flex-wrap items-center justify-between gap-2">
+			<p role="alert">{m.account_athlete_load_failed()}</p>
+			<button type="button" class="action" onclick={load}>{m.community_retry()}</button>
+		</div>
+	{:else if specs.length === 0}
+		<p class="surface state-panel">{m.account_athlete_empty()}</p>
 	{:else}
 		<div class="grid gap-4 lg:grid-cols-2">
 			{#each specs as spec (spec.key)}
@@ -173,7 +194,7 @@
 				{@const dr = draft[spec.key]}
 				<section class="surface p-3 sm:p-4">
 					<div class="mb-1 flex items-baseline justify-between">
-						<h2 class="text-sm font-medium text-zinc-200">{spec.label}</h2>
+						<h2 class="section-title">{spec.label}</h2>
 						<span class="text-xs text-zinc-500">{spec.unit}</span>
 					</div>
 					{#if why}
@@ -199,9 +220,12 @@
 										<button
 											type="button"
 											onclick={() => remove(e.id)}
-											class="text-quiet hover:text-red-400"
-											aria-label="Delete"
-											title="Delete">✕</button
+											class="grid size-11 place-items-center rounded text-quiet hover:text-red-400"
+											disabled={pending || recalcBusy}
+											aria-label={m.account_athlete_delete_entry({
+												metric: spec.label,
+												date: formatDateOnly(e.effective_date)
+											})}>✕</button
 										>
 									</span>
 								</li>
@@ -210,45 +234,43 @@
 					{/if}
 
 					{#if dr}
-						<div class="flex items-end gap-2 max-md:flex-wrap">
-							<div>
-								<label
-									for={`d-${spec.key}`}
-									class="mb-1 block text-[10px] uppercase tracking-wide text-zinc-500">Date</label
-								>
+						<form
+							class="flex flex-wrap items-end gap-2"
+							onsubmit={(event) => {
+								event.preventDefault();
+								void add(spec);
+							}}
+						>
+							<div class="min-w-0">
+								<label for={`d-${spec.key}`} class="mb-1 block text-xs text-quiet">Date</label>
 								<input
 									id={`d-${spec.key}`}
 									type="date"
+									required
 									bind:value={dr.date}
-									class="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-sm focus:border-accent-400 focus:outline-none"
+									class="field"
 								/>
 							</div>
-							<div>
-								<label
-									for={`v-${spec.key}`}
-									class="mb-1 block text-[10px] uppercase tracking-wide text-zinc-500"
-								>
+							<div class="min-w-0">
+								<label for={`v-${spec.key}`} class="mb-1 block text-xs text-quiet">
 									Value ({spec.unit})
 								</label>
 								<input
 									id={`v-${spec.key}`}
 									type="number"
+									required
 									step="any"
 									min={spec.min}
 									max={spec.max}
 									placeholder={`${spec.min}–${spec.max}`}
 									bind:value={dr.value}
-									class="w-28 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-sm focus:border-accent-400 focus:outline-none"
+									class="field w-24"
 								/>
 							</div>
-							<button
-								type="button"
-								onclick={() => add(spec)}
-								class="rounded border border-accent-500 bg-accent-500/20 px-3 py-1 text-sm text-accent-300 hover:bg-accent-500/30"
-							>
+							<button type="submit" disabled={pending || recalcBusy} class="action action-primary">
 								Add
 							</button>
-						</div>
+						</form>
 					{/if}
 				</section>
 			{/each}

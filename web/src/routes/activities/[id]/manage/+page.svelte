@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { APP_NAME } from '$app/env/public';
+	import { goto, refreshAll } from '$app/navigation';
 	import { m } from '#lib/paraglide/messages.js';
 	import { untrack } from 'svelte';
 	import { formatDate } from '#lib/format.js';
@@ -89,6 +90,9 @@
 	};
 
 	let payload = $state<ManagePayload | null>(null);
+	const activeSourceCount = $derived(
+		payload?.sources.filter((source) => source.status !== 'detached').length ?? 0
+	);
 	let loadError = $state<string | null>(null);
 	let busy = $state<string | null>(null); // which action is running
 	let actionMsg = $state<{ ok: boolean; text: string } | null>(null);
@@ -257,12 +261,12 @@
 	}
 
 	async function detachSource(s: ManageSource) {
-		if (
-			!confirm(
-				`Detach the ${s.provider} source from this activity? It stays archived but no longer contributes to the merged result. The activity re-merges from its remaining sources.`
-			)
-		)
-			return;
+		if (busy) return;
+		const message =
+			activeSourceCount <= 1
+				? m.activity_detach_last()
+				: m.activity_detach_source({ provider: s.provider });
+		if (!confirm(message)) return;
 		busy = `detach-${s.id}`;
 		actionMsg = null;
 		try {
@@ -271,17 +275,19 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ reason: 'user_detach' })
 			});
-			const body = await res.json().catch(() => ({}));
-			if (!res.ok) throw new Error(body.error || res.statusText);
+			if (!res.ok) throw new Error();
+			const body = await res.json();
+			if (body.soft_deleted) {
+				await goto('/activities');
+				return;
+			}
 			actionMsg = {
 				ok: true,
-				text: body.soft_deleted
-					? 'Last source detached — activity removed.'
-					: 'Source detached and activity re-merged.'
+				text: m.activity_source_detached()
 			};
-			await loadManage();
-		} catch (e) {
-			actionMsg = { ok: false, text: (e as Error).message };
+			await Promise.all([loadManage(), refreshAll()]);
+		} catch {
+			actionMsg = { ok: false, text: m.activity_source_detach_failed() };
 		} finally {
 			busy = null;
 		}
@@ -640,7 +646,7 @@
 										</span>
 									{/if}
 									{#if s.status !== 'detached'}
-										{#if payload && payload.sources.filter((x) => x.status !== 'detached').length > 1}
+										{#if activeSourceCount > 1}
 											<button
 												type="button"
 												disabled={!!busy}

@@ -23,31 +23,40 @@
 
 	let items = $state<Item[]>([]);
 	let loaded = $state(false);
-	let error = $state<string | null>(null);
+	let loadFailed = $state(false);
+	let updateFailed = $state(false);
 	let busy = $state<string | null>(null);
 
 	async function load() {
+		loaded = false;
+		loadFailed = false;
 		try {
 			const res = await fetch('/api/review-queue');
-			if (!res.ok) throw new Error(await res.text());
+			if (!res.ok) throw new Error();
 			items = (await res.json()).items ?? [];
-		} catch (e) {
-			error = (e as Error).message || 'failed to load';
+		} catch {
+			loadFailed = true;
+		} finally {
+			loaded = true;
 		}
-		loaded = true;
 	}
 	onMount(load);
 
 	async function post(it: Item, url: string, body: object) {
+		if (busy) return;
 		const key = itemKey(it);
 		busy = key;
+		updateFailed = false;
 		try {
 			const res = await fetch(url, {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify(body)
 			});
-			if (res.ok) items = items.filter((i) => itemKey(i) !== key);
+			if (!res.ok) throw new Error();
+			items = items.filter((i) => itemKey(i) !== key);
+		} catch {
+			updateFailed = true;
 		} finally {
 			busy = null;
 		}
@@ -62,20 +71,32 @@
 
 <svelte:head><title>Review · {APP_NAME}</title></svelte:head>
 
-<div class="mx-auto max-w-3xl px-4 py-6">
-	<h1 class="mb-1 page-title text-zinc-100">Review queue</h1>
+<div class="mx-auto max-w-3xl">
+	<a
+		href="/activities"
+		class="inline-flex min-h-11 items-center text-sm text-accent-300 hover:underline"
+	>
+		← {m.nav_activities()}
+	</a>
+	<h1 class="mb-1 page-title">{m.activity_review_queue()}</h1>
 	<p class="mb-6 text-sm text-zinc-500">
 		Activities the merge engine combined from multiple sources with only medium confidence. Confirm
 		the ones that look right, or open an activity to split a wrong merge.
 	</p>
 
 	{#if !loaded}
-		<p class="text-sm text-quiet">Loading…</p>
-	{:else if error}
-		<p class="text-sm text-red-400">{error}</p>
+		<p class="surface state-panel" role="status">{m.ride_loading()}</p>
+	{:else if loadFailed}
+		<div class="surface state-panel flex flex-wrap items-center justify-between gap-2">
+			<p role="alert">{m.review_load_failed()}</p>
+			<button type="button" class="action" onclick={load}>{m.community_retry()}</button>
+		</div>
 	{:else if items.length === 0}
-		<p class="text-sm text-zinc-500">Nothing to review — all merges are high-confidence. 🎉</p>
+		<p class="surface state-panel">{m.review_empty()}</p>
 	{:else}
+		{#if updateFailed}
+			<p class="mb-2 surface state-panel text-red-300" role="alert">{m.review_update_failed()}</p>
+		{/if}
 		<ul class="space-y-2">
 			{#each items as it (itemKey(it))}
 				<li class="flex items-center gap-3 surface p-3 max-md:flex-wrap">
@@ -83,7 +104,7 @@
 					<div class="min-w-0 flex-1">
 						<a
 							href={`/activities/${it.id}`}
-							class="truncate font-medium text-zinc-200 hover:text-accent-300"
+							class="font-medium wrap-anywhere text-zinc-200 hover:text-accent-300"
 						>
 							{it.title || 'Untitled activity'}
 						</a>
@@ -104,7 +125,7 @@
 						<button
 							type="button"
 							onclick={() => keepBoth(it)}
-							disabled={busy === itemKey(it)}
+							disabled={busy !== null}
 							class="rounded border border-zinc-700 px-2 py-1 text-xs text-zinc-300 hover:border-accent-500 disabled:opacity-50"
 						>
 							{m.review_dup_keep()}
@@ -112,7 +133,7 @@
 						<button
 							type="button"
 							onclick={() => merge(it)}
-							disabled={busy === itemKey(it)}
+							disabled={busy !== null}
 							class="rounded bg-accent-600 px-2 py-1 text-xs font-medium text-on-accent hover:bg-accent-500 disabled:opacity-50"
 						>
 							{busy === itemKey(it) ? '…' : m.review_dup_merge()}
@@ -128,7 +149,7 @@
 						<button
 							type="button"
 							onclick={() => confirm(it)}
-							disabled={busy === itemKey(it)}
+							disabled={busy !== null}
 							class="rounded bg-accent-600 px-2 py-1 text-xs font-medium text-on-accent hover:bg-accent-500 disabled:opacity-50"
 						>
 							{busy === itemKey(it) ? '…' : 'Looks right'}

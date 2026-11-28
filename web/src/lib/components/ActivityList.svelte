@@ -30,8 +30,9 @@
 </script>
 
 <ul
-	class="activity-list surface divide-y divide-zinc-800 transition-opacity duration-200"
+	class="activity-list surface divide-y divide-zinc-800 motion-safe:transition-opacity duration-200"
 	class:opacity-50={loading}
+	aria-busy={loading}
 >
 	{#each items as activity (activity.id)}
 		<li class:selected={selected === activity.id}>
@@ -70,7 +71,8 @@
 					alt=""
 					loading="lazy"
 					class="activity-map h-9 w-24 shrink-0 rounded-md border border-zinc-800 object-cover"
-					onerror={(e) => ((e.currentTarget as HTMLImageElement).style.display = 'none')}
+					onerror={(event) =>
+						((event.currentTarget as HTMLImageElement).style.visibility = 'hidden')}
 				/>
 				<dl class="activity-metrics grid gap-x-2 gap-y-1.5 text-xs text-quiet">
 					<div>

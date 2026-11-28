@@ -4,12 +4,14 @@
 	import ActivityList from '#lib/components/ActivityList.svelte';
 	import type { FeedActivity } from '#lib/activity-feed.js';
 	import { memberURL } from '#lib/member.js';
-	import { onDestroy } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
+	import { signInURL } from '#lib/auth-navigation.js';
 	import { refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { m } from '#lib/paraglide/messages.js';
 	import ActivityFilterBar from '#lib/components/ActivityFilterBar.svelte';
 	import { ActivityFilter, type ActivityFacets } from '#lib/activity-filter.svelte.js';
+	import type { Snapshot } from './$types';
 
 	let { data } = $props();
 
@@ -24,6 +26,26 @@
 
 	// The standard filter (shared with /heatmap), seeded from ?from=&to= etc.
 	const filter = new ActivityFilter(page.url.searchParams);
+
+	function captureFilters() {
+		return {
+			type: filter.type,
+			discipline: filter.discipline,
+			sort: filter.sort,
+			from: filter.from,
+			to: filter.to,
+			year: filter.year,
+			preset: filter.preset,
+			gearId: filter.gearId,
+			ranges: $state.snapshot(filter.ranges),
+			moreFilters: filter.moreFilters
+		};
+	}
+
+	export const snapshot: Snapshot<ReturnType<typeof captureFilters>> = {
+		capture: captureFilters,
+		restore: (saved) => Object.assign(filter, saved)
+	};
 
 	// Debounce free-text numeric/date input so we don't re-query per keystroke.
 	// The effect also runs once on mount — skip that, or the initial load
@@ -44,7 +66,8 @@
 	let feed = $state<Feed | null>(null);
 	let items = $state<FeedActivity[]>([]);
 	let pageNum = $state(1);
-	let loading = $state(false);
+	let loading = $state(true);
+	let failure = $state<'request' | 'session' | null>(null);
 
 	const totalPages = $derived(feed ? Math.max(1, Math.ceil(feed.matched / PAGE_SIZE)) : 1);
 
@@ -64,35 +87,41 @@
 		return out;
 	});
 
-	// Filter changes can fire faster than responses arrive; abort the in-flight
-	// request and drop stale responses so the list never flashes old results.
-	let feedSeq = 0;
+	// Abort superseded queries and recheck after decoding so stale responses
+	// cannot replace the results of a newer filter or page selection.
 	let feedAbort: AbortController | null = null;
 
 	// Takes the target page explicitly (not pageNum) so the filter $effect
 	// doesn't track pageNum and re-fire on page navigation.
 	async function loadFeed(p: number) {
-		const seq = ++feedSeq;
 		feedAbort?.abort();
 		const ctrl = new AbortController();
 		feedAbort = ctrl;
 		loading = true;
+		failure = null;
 		try {
 			const q = filter.params();
 			q.set('limit', String(PAGE_SIZE));
 			q.set('offset', String((p - 1) * PAGE_SIZE));
 			const res = await fetch(memberURL(`/api/activities/feed?${q}`, data.member), {
-				signal: ctrl.signal
+				signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(20_000)])
 			});
-			if (res.ok && seq === feedSeq) {
-				const data: Feed = await res.json();
-				items = data.activities;
-				feed = data;
+			if (ctrl.signal.aborted) return;
+			if (res.status === 401) {
+				items = [];
+				feed = null;
+				failure = 'session';
+				return;
 			}
+			if (!res.ok) throw new Error();
+			const next: Feed = await res.json();
+			if (ctrl.signal.aborted) return;
+			items = next.activities;
+			feed = next;
 		} catch {
-			/* ignore (includes aborts) */
+			if (!ctrl.signal.aborted) failure = 'request';
 		} finally {
-			if (seq === feedSeq) loading = false;
+			if (!ctrl.signal.aborted) loading = false;
 		}
 	}
 
@@ -105,7 +134,7 @@
 		if (p < 1 || p > totalPages || p === pageNum) return;
 		pageNum = p;
 		loadFeed(p);
-		window.scrollTo({ top: 0, behavior: 'smooth' });
+		window.scrollTo(0, 0);
 	}
 
 	// Re-query (reset to page 1) whenever a filter or sort changes. Text-input
@@ -114,7 +143,7 @@
 		void filter.immediateKey;
 		void debounced;
 		pageNum = 1;
-		loadFeed(1);
+		untrack(() => loadFeed(1));
 	});
 
 	// ---- upload ----
@@ -125,7 +154,7 @@
 	let fileInput = $state<HTMLInputElement | null>(null);
 
 	async function uploadFiles(files: FileList | null) {
-		if (!files || files.length === 0) return;
+		if (uploading || !files?.length) return;
 		uploading = true;
 		uploadError = null;
 		uploadOk = null;
@@ -228,8 +257,13 @@
 			}}
 			ondragleave={() => (dragOver = false)}
 			ondrop={onDrop}
-			onclick={() => fileInput?.click()}
-			onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && fileInput?.click()}
+			onclick={() => !uploading && fileInput?.click()}
+			aria-disabled={uploading}
+			onkeydown={(event) => {
+				if (event.key !== 'Enter' && event.key !== ' ') return;
+				event.preventDefault();
+				if (!uploading) fileInput?.click();
+			}}
 			class="cursor-pointer rounded-lg max-md:hidden border-2 border-dashed px-5 py-6 text-center text-sm transition-colors {dragOver
 				? 'border-accent-500 bg-accent-500/10 text-accent-200'
 				: 'border-zinc-700 bg-zinc-900/30 text-zinc-400 hover:border-zinc-600'}"
@@ -242,17 +276,25 @@
 				accept=".gpx,.tcx,.fit"
 				multiple
 				class="hidden"
-				onchange={(e) => uploadFiles(e.currentTarget.files)}
+				onchange={async (event) => {
+					const input = event.currentTarget;
+					await uploadFiles(input.files);
+					input.value = '';
+				}}
 			/>
 		</div>
 
 		{#if uploadError}
-			<div class="rounded border border-red-700/50 bg-red-950/30 px-3 py-2 text-xs text-red-300">
+			<div
+				role="alert"
+				class="rounded border border-red-700/50 bg-red-950/30 px-3 py-2 text-xs wrap-anywhere text-red-300"
+			>
 				{uploadError}
 			</div>
 		{/if}
 		{#if uploadOk}
 			<div
+				role="status"
 				class="rounded border border-emerald-700/50 bg-emerald-950/30 px-3 py-2 text-xs text-emerald-300"
 			>
 				{uploadOk}
@@ -260,9 +302,31 @@
 		{/if}
 	{/if}
 
-	{#if items.length === 0 && !loading}
-		<div class="surface p-8 text-center text-sm text-zinc-400 max-md:p-4">
-			{filter.active ? 'No activities match this filter.' : m.activities_empty()}
+	{#if failure}
+		<div class="surface state-panel flex flex-wrap items-center justify-between gap-2">
+			<p role="alert">
+				{failure === 'session' ? m.activities_session_expired() : m.activities_load_failed()}
+			</p>
+			{#if failure === 'session'}
+				<a class="action action-primary" href={signInURL(page.url)} data-sveltekit-reload>
+					{m.menu_signin()}
+				</a>
+			{:else}
+				<button class="action" type="button" onclick={() => loadFeed(pageNum)}>
+					{m.community_retry()}
+				</button>
+			{/if}
+		</div>
+	{:else if loading && items.length === 0}
+		<p class="surface state-panel" role="status">{m.ride_loading()}</p>
+	{:else if items.length === 0}
+		<div class="surface state-panel flex flex-wrap items-center justify-between gap-2">
+			<p>{filter.active ? m.activities_no_matches() : m.activities_empty()}</p>
+			{#if filter.active}
+				<button class="action" type="button" onclick={() => filter.clear()}>
+					{m.activities_empty_filters()}
+				</button>
+			{/if}
 		</div>
 	{:else}
 		<ActivityList {items} {loading} member={data.member} />

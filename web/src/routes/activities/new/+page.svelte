@@ -46,6 +46,7 @@
 	const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
 	async function create() {
+		if (saving) return;
 		errMsg = null;
 		const start = new Date(`${startDate}T${startClock}`);
 		if (!Number.isFinite(start.getTime())) {
@@ -66,8 +67,8 @@
 			timezone: browserTz,
 			elapsed_duration_s: Number(durationMin) * 60,
 			moving_duration_s: movingMin ? Number(movingMin) * 60 : 0,
-			distance_m: distanceKm ? Math.round(Number(distanceKm) * 1000) : null,
-			elevation_gain_m: elevationGainM ? Number(elevationGainM) : null,
+			distance_m: typeof distanceKm === 'number' ? Math.round(distanceKm * 1000) : null,
+			elevation_gain_m: typeof elevationGainM === 'number' ? elevationGainM : null,
 
 			custom_subtype: customSubtype.trim(),
 			gear_id: gearId

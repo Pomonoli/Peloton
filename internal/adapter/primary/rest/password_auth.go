@@ -57,12 +57,12 @@ func (h *PasswordAuthHandlers) signIn(w http.ResponseWriter, r *http.Request) {
 	password := r.PostFormValue("password")
 	dest := acctSafeRedirect(r.PostFormValue("redirect"))
 	if identifier == "" || password == "" {
-		acctRedirectLoginError(w, r, "missing_credentials")
+		acctRedirectLoginError(w, r, "missing_credentials", dest)
 		return
 	}
 	user, err := h.Login.Login(r.Context(), identifier, password, ClientIP(r))
 	if err != nil {
-		acctRedirectLoginError(w, r, h.loginErrorCode(err))
+		acctRedirectLoginError(w, r, h.loginErrorCode(err), dest)
 		return
 	}
 	if h.redirectPasswordChange(w, r, user, dest) || h.redirectSecondFactor(w, r, user, dest) {
@@ -70,7 +70,7 @@ func (h *PasswordAuthHandlers) signIn(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := acctIssueSession(r.Context(), w, r, h.Sessions, h.SecureCookies, user.ID, domain.SessionAuthPassword); err != nil {
 		h.Log.Error("password login: create session failed", "error", err, "user_id", user.ID)
-		acctRedirectLoginError(w, r, "server_error")
+		acctRedirectLoginError(w, r, "server_error", dest)
 		return
 	}
 	h.Log.Info("password login succeeded", "user_id", user.ID, "username", user.Username)
@@ -101,7 +101,7 @@ func (h *PasswordAuthHandlers) redirectSecondFactor(w http.ResponseWriter, r *ht
 	token, err := h.SecondFactor.Begin(r.Context(), user.ID)
 	if err != nil {
 		h.Log.Error("password login: begin second factor failed", "error", err, "user_id", user.ID)
-		acctRedirectLoginError(w, r, "server_error")
+		acctRedirectLoginError(w, r, "server_error", dest)
 		return true
 	}
 	acctRedirectChallenge(w, r, "challenge", token, dest)
@@ -118,7 +118,7 @@ func (h *PasswordAuthHandlers) redirectPasswordChange(w http.ResponseWriter, r *
 	token, err := h.PasswordChange.Begin(r.Context(), user.ID)
 	if err != nil {
 		h.Log.Error("password login: begin password change failed", "error", err, "user_id", user.ID)
-		acctRedirectLoginError(w, r, "server_error")
+		acctRedirectLoginError(w, r, "server_error", dest)
 		return true
 	}
 	acctRedirectChallenge(w, r, "set_password", token, dest)

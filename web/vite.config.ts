@@ -70,6 +70,9 @@ export default defineConfig({
 			'/oauth/token': apiOrigin,
 			'/oauth/register': apiOrigin,
 			'/oauth/revoke': apiOrigin,
+			'/oauth/device_authorization': apiOrigin,
+			'/oauth/device/info': apiOrigin,
+			'/oauth/device/decision': apiOrigin,
 			'/.well-known': apiOrigin,
 			// MCP server (OAuth-protected, read-only).
 			'/mcp': apiOrigin

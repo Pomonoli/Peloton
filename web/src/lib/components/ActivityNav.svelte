@@ -29,8 +29,8 @@
 <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
 	{#if onSubpage}
 		<a
-			href={base}
-			class="inline-flex min-h-11 items-center gap-1 rounded-md text-xs font-semibold text-accent-300 hover:underline"
+			href={memberURL(base, member)}
+			class="inline-flex min-h-11 items-center gap-1 rounded-md text-xs font-semibold wrap-anywhere text-accent-300 hover:underline"
 		>
 			<Icon name="back" size={17} />
 			{title || m.ride_activity()}
@@ -46,7 +46,7 @@
 		{#each links.filter((link) => isOwner || !link.ownerOnly) as l (l.href)}
 			{@const active = page.url.pathname === l.href}
 			<a
-				href={l.href}
+				href={memberURL(l.href, member)}
 				aria-current={active ? 'page' : undefined}
 				class="action px-2.5 text-xs aria-[current=page]:bg-accent-500/10 aria-[current=page]:text-accent-300"
 			>

@@ -13,8 +13,17 @@ const browser = await chromium.launch({
 });
 const basemap = {
 	version: 8,
-	sources: {},
-	layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#343434' } }]
+	sources: {
+		fixture: {
+			type: 'geojson',
+			data: { type: 'FeatureCollection', features: [] },
+			attribution: 'Fixture map contributors'
+		}
+	},
+	layers: [
+		{ id: 'background', type: 'background', paint: { 'background-color': '#343434' } },
+		{ id: 'fixture-points', type: 'circle', source: 'fixture' }
+	]
 };
 const totals = { count: 1, distance_m: 45000, moving_s: 4500, elevation_gain_m: 50 };
 const largeTotals = {
@@ -164,6 +173,7 @@ try {
 		page.setDefaultTimeout(6000);
 		const errors = [];
 		let activityQuery;
+		let feedStatus = 200;
 		let analysisQuery;
 		let selfHistory = 'typical';
 		let manualActivity;
@@ -222,6 +232,7 @@ try {
 			const path = url.pathname;
 			if (path === '/api/activities/feed') {
 				activityQuery = url.searchParams;
+				if (feedStatus !== 200) return route.fulfill({ status: feedStatus, json: {} });
 				return route.fulfill({
 					json: {
 						total: 1,
@@ -728,6 +739,14 @@ try {
 		await open('/activities/mira-ride/streams');
 		await checkStreams(5);
 		await noPageOverflow('/activities/mira-ride/streams');
+		if (width === 390) {
+			const chart = main.getByRole('slider', { name: 'Heart rate' });
+			await chart.focus();
+			await chart.press('End');
+			assert.match(await chart.getAttribute('aria-valuetext'), /0:15, Heart rate 150 bpm/);
+			await chart.press('ArrowLeft');
+			assert.match(await chart.getAttribute('aria-valuetext'), /0:10, Heart rate 147 bpm/);
+		}
 		await open('/best-efforts/ride/speed/duration/60');
 		await checkSVG(main.getByRole('img', { name: 'Best-effort trend' }), /km\/h/, /Nov/);
 
@@ -783,6 +802,15 @@ try {
 			const segmentView = main.getByRole('group', { name: 'Segment view' });
 			await segmentView.getByRole('button', { name: 'Map', exact: true }).click();
 			await main.getByLabel('Map of discovered segments').locator('canvas').waitFor();
+			if (width === 390) {
+				const credits = main.getByText('Fixture map contributors');
+				await credits.waitFor();
+				const toggle = main.getByLabel('Toggle attribution');
+				await toggle.press('Enter');
+				await credits.waitFor({ state: 'hidden' });
+				await toggle.press('Enter');
+				await credits.waitFor();
+			}
 			const nearby = main.getByLabel('Segment in this area');
 			await nearby.selectOption('canal');
 			const details = main.getByRole('link', { name: 'View segment details' });
@@ -1030,6 +1058,33 @@ try {
 		await page.waitForURL(origin + '/activities/' + recent.id);
 		assert.equal(manualActivity.start_time, '2026-06-02T06:05:00.000Z');
 		assert.equal(manualActivity.timezone, 'Europe/Brussels');
+		if (width === 320) {
+			await page.setViewportSize({ width, height: 568 });
+			await open('/oauth/device');
+			await main.getByRole('textbox', { name: 'Device code' }).fill('1234-5678');
+			assert.equal(await main.getByRole('button', { name: 'Next' }).isEnabled(), true);
+			await noPageOverflow('/oauth/device');
+			await open('/admin');
+			await main.getByRole('heading', { name: 'Access restricted' }).waitFor();
+			await main.getByRole('link', { name: 'Return to Home' }).waitFor();
+			feedStatus = 503;
+			await open('/activities?from=2026-01-01');
+			await main.getByRole('alert').getByText('Could not load activities. Try again.').waitFor();
+			feedStatus = 200;
+			await main.getByRole('button', { name: 'Try again' }).click();
+			await main.getByRole('link', { name: new RegExp(longRideName) }).waitFor();
+			assert.equal(activityQuery.get('from'), '2026-01-01');
+			await main.getByRole('button', { name: /^Filters/ }).click();
+			await sheet.getByLabel('From date').fill('2026-02-01');
+			await done();
+			await page.waitForFunction(() => document.querySelector('.activity-list[aria-busy=false]'));
+			await main.getByRole('link', { name: new RegExp(longRideName) }).click();
+			await main.getByRole('heading', { name: 'Canal ride' }).waitFor();
+			await page.goBack();
+			await main.getByRole('button', { name: /^Filters/ }).click();
+			assert.equal(await sheet.getByLabel('From date').inputValue(), '2026-02-01');
+			await page.keyboard.press('Escape');
+		}
 		assert.deepEqual(errors, []);
 		await page.close();
 	}

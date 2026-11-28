@@ -10,6 +10,7 @@
 		intlLocale
 	} from '#lib/format.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { memberURL } from '#lib/member.js';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -44,23 +45,25 @@
 	};
 
 	let payload = $state<Payload | null>(null);
-	let loadError = $state<string | null>(null);
+	let loadFailed = $state(false);
+	let retry = $state(0);
 
 	async function load(id: string, signal: AbortSignal) {
 		try {
 			const res = await fetch(`/api/activities/${id}/similar`, { signal });
-			if (!res.ok) throw new Error((await res.text()).trim());
+			if (!res.ok) throw new Error();
 			const result = await res.json();
 			if (!signal.aborted) payload = result;
-		} catch (e) {
-			if (!signal.aborted) loadError = (e as Error).message;
+		} catch {
+			if (!signal.aborted) loadFailed = true;
 		}
 	}
 
 	$effect(() => {
+		void retry;
 		const request = new AbortController();
 		payload = null;
-		loadError = null;
+		loadFailed = false;
 		void load(a.id, request.signal);
 		return () => request.abort();
 	});
@@ -104,20 +107,28 @@
 	}
 </script>
 
-<section class="space-y-8">
+<svelte:head
+	><title>{m.member_similar_routes()} · {a.title || m.ride_activity()}</title></svelte:head
+>
+
+<section class="space-y-4">
 	<header>
-		<a href={`/activities/${a.id}`} class="text-xs text-accent-400 hover:text-accent-300">
-			← {a.title || 'Activity'}
+		<a
+			href={memberURL(`/activities/${a.id}`, data.activityOwner)}
+			class="inline-flex min-h-11 items-center text-sm wrap-anywhere text-accent-300 hover:underline"
+		>
+			← {a.title || m.ride_activity()}
 		</a>
-		<h1 class="mt-2 page-title">Similar routes</h1>
+		<h1 class="page-title">{m.member_similar_routes()}</h1>
 		<p class="mt-1 text-sm text-zinc-400">
 			Activities of the same sport that share at least 80% of both GPS routes in the same direction.
 		</p>
 	</header>
 
-	{#if loadError}
-		<div class="rounded-lg border border-red-900/50 bg-red-950/30 p-4 text-sm text-red-300">
-			{loadError}
+	{#if loadFailed}
+		<div class="surface state-panel flex flex-wrap items-center justify-between gap-2">
+			<p role="alert">{m.activity_similar_failed()}</p>
+			<button type="button" class="action" onclick={() => retry++}>{m.community_retry()}</button>
 		</div>
 	{:else if payload && payload.summary.count > 1}
 		<dl class="grid grid-cols-2 gap-4 sm:grid-cols-4">

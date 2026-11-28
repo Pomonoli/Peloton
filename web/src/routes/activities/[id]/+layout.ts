@@ -1,3 +1,5 @@
+import { m } from '#lib/paraglide/messages.js';
+import { signInURL } from '#lib/auth-navigation.js';
 import { error, redirect } from '@sveltejs/kit';
 import { connectClients, isUnauthenticated, Code, ConnectError } from '#lib/connect.js';
 import {
@@ -21,7 +23,7 @@ import type { LayoutLoad } from './$types';
 export const load: LayoutLoad = async ({ fetch, url, params, parent }) => {
 	const { user } = await parent();
 	if (!user) {
-		redirect(302, '/login');
+		redirect(302, signInURL(url));
 	}
 
 	const clients = connectClients(fetch, url.origin);
@@ -32,16 +34,16 @@ export const load: LayoutLoad = async ({ fetch, url, params, parent }) => {
 		activity = res.activity;
 	} catch (err) {
 		if (isUnauthenticated(err)) {
-			redirect(302, '/login');
+			redirect(302, signInURL(url));
 		}
 		if (err instanceof ConnectError && err.code === Code.NotFound) {
-			error(404, 'Activity not found');
+			error(404, m.activity_not_found());
 		}
-		error(500, (err as Error).message);
+		error(500, m.activity_load_failed());
 	}
 
 	if (!activity) {
-		error(404, 'Activity not found');
+		error(404, m.activity_not_found());
 	}
 
 	// Streams and best-efforts are independent — run them in parallel.

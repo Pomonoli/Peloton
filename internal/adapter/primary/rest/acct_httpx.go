@@ -74,8 +74,12 @@ func acctSafeRedirect(dest string) string {
 	return dest
 }
 
-func acctRedirectLoginError(w http.ResponseWriter, r *http.Request, code string) {
-	http.Redirect(w, r, "/login?error="+code, http.StatusSeeOther) //nolint:gosec // G710: fixed same-origin path; code is a server-chosen error code
+func acctRedirectLoginError(w http.ResponseWriter, r *http.Request, code, dest string) {
+	query := url.Values{"error": {code}}
+	if dest != "/" {
+		query.Set("next", dest)
+	}
+	http.Redirect(w, r, "/login?"+query.Encode(), http.StatusSeeOther) //nolint:gosec // G710: fixed same-origin path; code is a server-chosen error code
 }
 
 // acctRedirectChallenge sends the browser back to /login with a challenge token.

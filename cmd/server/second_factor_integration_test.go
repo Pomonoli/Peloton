@@ -131,8 +131,9 @@ func TestAPI_MustChangePassword(t *testing.T) {
 	}
 	fresh.do(http.MethodGet, "/api/overview", nil, http.StatusOK)
 	fresh.do(http.MethodPost, "/auth/password/required", map[string]any{"challenge_token": token, "password": "a brand new password"}, http.StatusBadRequest)
-	if resp := login(env.anon(), reset.Temp); resp.Header.Get("Location") != "/login?error=invalid_credentials" {
-		t.Fatalf("temporary password still valid: %s", resp.Header.Get("Location"))
+	if resp := login(env.anon(), reset.Temp); resp.StatusCode != http.StatusSeeOther ||
+		resp.Header.Get("Location") != "/login?error=invalid_credentials&next=%2Factivities" {
+		t.Fatalf("temporary password should fail and retain the destination: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	if resp := login(env.anon(), "a brand new password"); resp.Header.Get("Location") != "/activities" {
 		t.Fatalf("new password: %s", resp.Header.Get("Location"))

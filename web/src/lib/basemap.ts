@@ -21,7 +21,7 @@ setWorkerUrl(workerUrl);
 const OPENFREEMAP = 'https://tiles.openfreemap.org/styles/';
 
 export function createMap(options: Omit<MapOptions, 'attributionControl'>): MapLibreMap {
-	return new MapLibreMap({ ...options, attributionControl: false });
+	return new MapLibreMap({ ...options, attributionControl: {} });
 }
 
 // Low-detail monochrome variants for data overlays (the heatmap), where the

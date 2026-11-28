@@ -84,6 +84,7 @@ func (h *OIDCHandlers) start(w http.ResponseWriter, r *http.Request) {
 	}
 	flow := acctLoginFlow{
 		Provider:     providerID,
+		Next:         acctSafeRedirect(r.URL.Query().Get("next")),
 		State:        out.State,
 		Nonce:        out.Nonce,
 		CodeVerifier: out.CodeVerifier,
@@ -100,22 +101,22 @@ func (h *OIDCHandlers) callback(w http.ResponseWriter, r *http.Request) {
 	code := r.URL.Query().Get("code")
 	state := r.URL.Query().Get("state")
 	if code == "" || state == "" {
-		acctRedirectLoginError(w, r, "oidc_failed")
+		acctRedirectLoginError(w, r, "oidc_failed", "/")
 		return
 	}
 	flow, err := h.readFlowCookie(r)
 	if err != nil {
 		// Expired, missing or tampered: took too long or came back in another browser.
-		acctRedirectLoginError(w, r, "oidc_expired")
+		acctRedirectLoginError(w, r, "oidc_expired", "/")
 		return
 	}
 	h.clearFlowCookie(w, r)
 	if state != flow.State {
-		acctRedirectLoginError(w, r, "oidc_state")
+		acctRedirectLoginError(w, r, "oidc_state", "/")
 		return
 	}
 	if flow.Provider == "" {
-		acctRedirectLoginError(w, r, "oidc_failed")
+		acctRedirectLoginError(w, r, "oidc_failed", "/")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
@@ -128,18 +129,20 @@ func (h *OIDCHandlers) callback(w http.ResponseWriter, r *http.Request) {
 		ClientIP:      ClientIP(r),
 		UserAgent:     r.UserAgent(),
 	})
+	dest := acctSafeRedirect(flow.Next)
 	if err != nil {
 		h.Log.Warn("oidc callback failed", "error", err)
-		acctRedirectLoginError(w, r, acctOIDCErrorCode(err))
+		acctRedirectLoginError(w, r, acctOIDCErrorCode(err), dest)
 		return
 	}
 	acctSetSessionCookie(w, r, h.SecureCookies, res.BearerToken, res.ExpiresAt)
-	http.Redirect(w, r, "/", http.StatusFound)
+	http.Redirect(w, r, dest, http.StatusFound) //nolint:gosec // G710: acctSafeRedirect constrains dest to a local path.
 }
 
 // acctLoginFlow rides in the cairn_login_flow cookie from /start to /callback.
 type acctLoginFlow struct {
 	Provider     string `json:"provider"`
+	Next         string `json:"next,omitempty"`
 	State        string `json:"state"`
 	Nonce        string `json:"nonce"`
 	CodeVerifier string `json:"code_verifier,omitempty"`

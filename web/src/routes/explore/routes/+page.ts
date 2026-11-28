@@ -1,6 +1,7 @@
+import { signInURL } from '#lib/auth-navigation.js';
 import { redirect } from '@sveltejs/kit';
 import type { PageLoad } from './$types';
 
-export const load: PageLoad = async ({ parent }) => {
-	if (!(await parent()).user) redirect(302, '/login');
+export const load: PageLoad = async ({ url, parent }) => {
+	if (!(await parent()).user) redirect(302, signInURL(url));
 };

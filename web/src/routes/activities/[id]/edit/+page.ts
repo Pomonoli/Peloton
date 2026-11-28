@@ -1,3 +1,5 @@
+import { m } from '#lib/paraglide/messages.js';
+import { signInURL } from '#lib/auth-navigation.js';
 import { error, redirect } from '@sveltejs/kit';
 import { connectClients, isUnauthenticated, Code, ConnectError } from '#lib/connect.js';
 import { ActivityType, Discipline, GearSetBy } from '#lib/proto/cairn/v1/activity_pb.js';
@@ -16,7 +18,7 @@ export const load: PageLoad = async ({ fetch, url, params, parent }) => {
 			clients.gear.listGear({ includeRetired: true }).catch(() => ({ gear: [] }))
 		]);
 		const a = res.activity;
-		if (!a) error(404, 'Activity not found');
+		if (!a) error(404, m.activity_not_found());
 		return {
 			gear: gearRes.gear.map(gearToView),
 			edit: {
@@ -39,8 +41,9 @@ export const load: PageLoad = async ({ fetch, url, params, parent }) => {
 			}
 		};
 	} catch (err) {
-		if (isUnauthenticated(err)) redirect(302, '/login');
-		if (err instanceof ConnectError && err.code === Code.NotFound) error(404, 'Activity not found');
+		if (isUnauthenticated(err)) redirect(302, signInURL(url));
+		if (err instanceof ConnectError && err.code === Code.NotFound)
+			error(404, m.activity_not_found());
 		throw err;
 	}
 };

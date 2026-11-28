@@ -252,8 +252,8 @@
 	async function detachSource(s: SourceView) {
 		const last = activeSources.length <= 1;
 		const msg = last
-			? 'This is the only remaining source. Detaching it will delete this activity. Continue?'
-			: `Detach the ${s.provider} source? The activity will re-merge from its remaining sources.`;
+			? m.activity_detach_last()
+			: m.activity_detach_source({ provider: s.provider });
 		if (!confirm(msg)) return;
 		detaching = s.id;
 		sourceError = null;

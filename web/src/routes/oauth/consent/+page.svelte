@@ -43,6 +43,7 @@
 	});
 
 	async function decide(approve: boolean) {
+		if (submitting) return;
 		submitting = true;
 		error = null;
 		const params = q();
@@ -77,23 +78,26 @@
 </script>
 
 <div class="mx-auto flex min-h-[70vh] max-w-md flex-col justify-center">
-	<div class="surface p-6 shadow-xl">
+	<div class="surface p-4 sm:p-6">
 		<div class="mb-5 flex items-center gap-3">
-			<BrandMark class="h-10 w-10" />
-			<div>
+			<BrandMark class="size-10 shrink-0" />
+			<div class="min-w-0">
 				<div class="text-xs uppercase tracking-widest text-accent-400">Authorize</div>
 				<h1 class="page-title">Connect an application</h1>
 			</div>
 		</div>
 
 		{#if loading}
-			<p class="text-sm text-zinc-400">Loading authorization request…</p>
+			<p role="status" class="text-sm text-zinc-400">Loading authorization request…</p>
 		{:else if error}
-			<div class="rounded-lg border border-red-700/50 bg-red-950/30 px-4 py-3 text-sm text-red-300">
+			<div
+				role="alert"
+				class="rounded-lg border border-red-700/50 bg-red-950/30 px-4 py-3 text-sm wrap-anywhere text-red-300"
+			>
 				{error}
 			</div>
 		{:else if info}
-			<p class="text-sm text-zinc-300">
+			<p class="text-sm wrap-anywhere text-zinc-300">
 				<span class="font-semibold text-zinc-100">{info.client_name}</span>
 				wants access to your {APP_NAME} account. It will be able to:
 			</p>
@@ -132,7 +136,7 @@
 								>
 							{/if}
 						</span>
-						<div>
+						<div class="min-w-0 wrap-anywhere">
 							<div class="text-sm text-zinc-200">{s.description}</div>
 							<div class="text-[11px] font-mono text-zinc-500">{s.scope}</div>
 						</div>
@@ -143,12 +147,12 @@
 				{/if}
 			</ul>
 
-			<div class="mt-5 flex gap-3">
+			<div class="mt-5 flex flex-wrap gap-2">
 				<button
 					type="button"
 					onclick={() => decide(false)}
 					disabled={submitting}
-					class="flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-zinc-300 hover:border-zinc-500 disabled:opacity-50"
+					class="action flex-1"
 				>
 					Deny
 				</button>
@@ -156,7 +160,7 @@
 					type="button"
 					onclick={() => decide(true)}
 					disabled={submitting}
-					class="flex-1 rounded-lg bg-accent-500 px-4 py-2.5 text-sm font-semibold text-on-accent hover:bg-accent-600 disabled:opacity-50"
+					class="action action-primary flex-1"
 				>
 					{submitting ? 'Authorizing…' : 'Allow access'}
 				</button>

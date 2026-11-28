@@ -60,6 +60,26 @@
 	let container: HTMLDivElement;
 	let plot: uPlot | undefined;
 	let zoomed = $state(false);
+	let selected = $state(0);
+	const chartHelp = $props.id();
+	const selectedTime = $derived(offsets[selected]);
+	const selectedValue = $derived(
+		selectedTime == null
+			? undefined
+			: [
+					calendar
+						? formatDate(new Date(selectedTime * 1000).toISOString())
+						: formatDuration(selectedTime),
+					...series.map((item) => {
+						const value = item.values[selected];
+						if (value == null) return `${item.label} —`;
+						const measurement = item.formatValue
+							? item.formatValue(value)
+							: `${new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 3 }).format(value)}${item.unit ? ' ' + item.unit : ''}`;
+						return `${item.label} ${measurement}`;
+					})
+				].join(', ')
+	);
 	// Guards the setCursor hook from re-emitting when WE move the cursor
 	// programmatically from an external hoverT.
 	let applyingExternal = false;
@@ -236,7 +256,7 @@
 	}
 
 	function inspectTouch(event: PointerEvent) {
-		if (!plot || !onHover || event.pointerType === 'mouse') return;
+		if (!plot || event.pointerType === 'mouse') return;
 		const rect = plot.over.getBoundingClientRect();
 		if (
 			event.clientX < rect.left ||
@@ -246,6 +266,34 @@
 		)
 			return;
 		plot.setCursor({ left: event.clientX - rect.left, top: event.clientY - rect.top });
+	}
+
+	function inspectSample(event: KeyboardEvent) {
+		if (!plot || offsets.length === 0) return;
+		const first = plot.valToIdx(plot.scales.x?.min ?? offsets[0]!);
+		const last = plot.valToIdx(plot.scales.x?.max ?? offsets.at(-1)!);
+		let next = selected;
+		switch (event.key) {
+			case 'ArrowLeft':
+			case 'ArrowDown':
+				next--;
+				break;
+			case 'ArrowRight':
+			case 'ArrowUp':
+				next++;
+				break;
+			case 'Home':
+				next = first;
+				break;
+			case 'End':
+				next = last;
+				break;
+			default:
+				return;
+		}
+		event.preventDefault();
+		selected = Math.max(first, Math.min(last, next));
+		plot.setCursor({ left: plot.valToPos(offsets[selected]!, 'x'), top: height / 2 });
 	}
 
 	onMount(() => {
@@ -275,6 +323,7 @@
 		void $appearance.mode;
 		void offsets;
 		void series;
+		selected = 0;
 		build();
 	});
 
@@ -303,11 +352,19 @@
 			{m.ride_chart_reset()}
 		</button>
 	{/if}
+	<span id={chartHelp} class="sr-only">{m.analysis_chart_keyboard()}</span>
 	<div
 		bind:this={container}
-		class="w-full min-w-0"
-		role="group"
+		class="w-full min-w-0 rounded"
+		role="slider"
+		tabindex={offsets.length > 0 ? 0 : -1}
 		aria-label={yAxis?.label ?? series.map((s) => s.label).join(', ')}
+		aria-describedby={chartHelp}
+		aria-valuemin="0"
+		aria-valuemax={Math.max(0, offsets.length - 1)}
+		aria-valuenow={selected}
+		aria-valuetext={selectedValue}
+		onkeydown={inspectSample}
 		onpointerdown={inspectTouch}
 	></div>
 </div>

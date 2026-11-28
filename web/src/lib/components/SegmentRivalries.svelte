@@ -252,7 +252,7 @@
 										<SegmentMetadata attempts={entry.effort_count} />
 									</div>
 								</td>
-								<td class="numeric px-1.5 py-2 sm:px-3">
+								<td class="numeric result-date px-1.5 py-2 sm:px-3">
 									<a
 										href={memberURL(`/activities/${entry.activity_id}`, member)}
 										class="text-accent-300 hover:underline">{formatDateOnly(entry.start_time)}</a
@@ -369,6 +369,12 @@
 {@render children(leaderboard, history)}
 
 <style>
+	@media (width < 25rem) {
+		.result-date {
+			white-space: normal;
+		}
+	}
+
 	.leading-rider {
 		background: var(--surface-inset);
 	}

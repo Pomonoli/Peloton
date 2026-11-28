@@ -3,6 +3,7 @@
 	import { APP_NAME } from '$app/env/public';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
+	import { m } from '#lib/paraglide/messages.js';
 
 	// RFC 8628 verification page: the person types (or arrives with) the code
 	// another device shows, sees who asks for what, and approves or denies.
@@ -21,7 +22,7 @@
 	}
 
 	async function lookup() {
-		if (code.replace(/\D/g, '').length !== 8) return;
+		if (busy || code.replace(/\D/g, '').length !== 8) return;
 		busy = true;
 		error = null;
 		try {
@@ -47,6 +48,7 @@
 	}
 
 	async function decide(approve: boolean) {
+		if (busy) return;
 		busy = true;
 		error = null;
 		try {
@@ -74,17 +76,17 @@
 </script>
 
 <div class="mx-auto flex min-h-[70vh] max-w-md flex-col justify-center">
-	<div class="surface p-6 shadow-xl">
+	<div class="surface p-4 sm:p-6">
 		<div class="mb-5 flex items-center gap-3">
-			<BrandMark class="h-10 w-10" />
-			<div>
+			<BrandMark class="size-10 shrink-0" />
+			<div class="min-w-0">
 				<div class="text-xs uppercase tracking-widest text-accent-400">Sign in a device</div>
 				<h1 class="page-title">Enter the code shown on your device</h1>
 			</div>
 		</div>
 
 		{#if done}
-			<p class="text-sm text-zinc-300">
+			<p role="status" class="text-sm text-zinc-300">
 				{#if done === 'approved'}
 					The device is signed in. You can close this page and go back to it.
 				{:else}
@@ -93,14 +95,15 @@
 			</p>
 		{:else}
 			<form
-				class="flex gap-2"
+				class="flex flex-wrap gap-2"
 				onsubmit={(e) => {
 					e.preventDefault();
 					void lookup();
 				}}
 			>
 				<input
-					class="flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5 text-center font-mono text-xl tracking-[0.3em] text-zinc-100 focus:border-accent-500 focus:outline-none"
+					class="field min-w-0 flex-1 text-center font-mono tracking-widest"
+					aria-label={m.oauth_device_code()}
 					inputmode="numeric"
 					autocomplete="one-time-code"
 					placeholder="0000-0000"
@@ -111,7 +114,7 @@
 				<button
 					type="submit"
 					disabled={busy || code.replace(/\D/g, '').length !== 8}
-					class="rounded-lg bg-accent-500 px-4 py-2.5 text-sm font-semibold text-on-accent hover:bg-accent-600 disabled:opacity-50"
+					class="action action-primary"
 				>
 					Next
 				</button>
@@ -119,6 +122,7 @@
 
 			{#if error}
 				<div
+					role="alert"
 					class="mt-4 rounded-lg border border-red-700/50 bg-red-950/30 px-4 py-3 text-sm text-red-300"
 				>
 					{error}
@@ -126,7 +130,7 @@
 			{/if}
 
 			{#if info}
-				<p class="mt-5 text-sm text-zinc-300">
+				<p class="mt-5 text-sm wrap-anywhere text-zinc-300">
 					<span class="font-semibold text-zinc-100">{info.client_name}</span>
 					wants to sign in to your {APP_NAME} account. It will be able to:
 				</p>
@@ -142,7 +146,7 @@
 							>
 								{s.write ? 'W' : 'R'}
 							</span>
-							<div>
+							<div class="min-w-0 wrap-anywhere">
 								<div class="text-sm text-zinc-200">{s.description}</div>
 								<div class="text-[11px] font-mono text-zinc-500">{s.scope}</div>
 							</div>
@@ -156,20 +160,15 @@
 					Only approve a code you read from a device in front of you. Someone who sends you a code
 					is trying to get into your account.
 				</p>
-				<div class="mt-5 flex gap-3">
-					<button
-						type="button"
-						onclick={() => decide(false)}
-						disabled={busy}
-						class="flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-zinc-300 hover:border-zinc-500 disabled:opacity-50"
-					>
+				<div class="mt-5 flex flex-wrap gap-2">
+					<button type="button" onclick={() => decide(false)} disabled={busy} class="action flex-1">
 						Deny
 					</button>
 					<button
 						type="button"
 						onclick={() => decide(true)}
 						disabled={busy}
-						class="flex-1 rounded-lg bg-accent-500 px-4 py-2.5 text-sm font-semibold text-on-accent hover:bg-accent-600 disabled:opacity-50"
+						class="action action-primary flex-1"
 					>
 						{busy ? 'Working…' : 'Sign in this device'}
 					</button>

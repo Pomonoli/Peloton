@@ -1,4 +1,5 @@
 import { error, redirect } from '@sveltejs/kit';
+import { signInURL } from '#lib/auth-navigation.js';
 import { m } from '#lib/paraglide/messages.js';
 
 export interface MemberView {
@@ -61,7 +62,7 @@ export async function loadMemberPage<T extends { user: { id: string } | null }>(
 }) {
 	const data = await parent();
 	const key = url.searchParams.get('member')?.trim();
-	if (!data.user) redirect(302, '/login');
+	if (!data.user) redirect(302, signInURL(url));
 	const member = key ? await findMember(fetch, key) : null;
 	return { member: member?.id === data.user.id ? null : member };
 }

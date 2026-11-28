@@ -3,6 +3,7 @@
 	import ActivityMap from '#lib/components/ActivityMap.svelte';
 	import { formatDistance, formatDuration } from '#lib/format.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { memberURL } from '#lib/member.js';
 	import { metricValue } from '#lib/ride-display.js';
 	import { pointAtTime } from '#lib/ride-track.js';
 	import type { PageData } from './$types';
@@ -70,7 +71,10 @@
 
 <section class="flex min-h-[calc(100dvh-8rem)] flex-col gap-3">
 	<header>
-		<a href={`/activities/${data.activity.id}`} class="text-sm text-accent-300 hover:underline">
+		<a
+			href={memberURL(`/activities/${data.activity.id}`, data.activityOwner)}
+			class="inline-flex min-h-11 items-center text-sm wrap-anywhere text-accent-300 hover:underline"
+		>
 			← {data.activity.title || m.ride_activity()}
 		</a>
 		<h1 class="page-title">{m.ride_replay()}</h1>
@@ -154,7 +158,9 @@
 			<dl class="grid grid-cols-2 gap-3 text-sm tabular-nums sm:grid-cols-4">
 				<div>
 					<dt class="text-quiet">{m.ride_speed()}</dt>
-					<dd>{point.speedKmh == null ? '—' : metricValue('speedKmh', point.speedKmh)}</dd>
+					<dd class="metric-value">
+						{point.speedKmh == null ? '—' : metricValue('speedKmh', point.speedKmh)}
+					</dd>
 				</div>
 				<div>
 					<dt class="text-quiet">{m.ride_distance()}</dt>

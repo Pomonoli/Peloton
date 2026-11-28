@@ -344,6 +344,16 @@
 		}
 	}
 
+	@media (48rem <= width < 64rem) {
+		.catalog-table :global(:is(th, td)) {
+			padding-inline: 0.375rem;
+		}
+
+		.catalog-table :global(.sort-heading) {
+			white-space: normal;
+		}
+	}
+
 	input[type='search']::-webkit-search-cancel-button {
 		display: none;
 	}

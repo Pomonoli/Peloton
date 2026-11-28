@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { AttributionControl, Marker, NavigationControl } from 'maplibre-gl';
+	import { Marker, NavigationControl } from 'maplibre-gl';
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	import { appearance } from '#lib/appearance.js';
 	import { basemapStyle, createMap } from '#lib/basemap.js';
@@ -23,7 +23,6 @@
 			});
 			const marker = new Marker().setLngLat([lon, lat]).addTo(map);
 			map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
-			map.addControl(new AttributionControl({ compact: true }), 'bottom-right');
 			map.on('load', () => {
 				ready = true;
 				unavailable = false;

@@ -68,16 +68,20 @@
 	] satisfies { href: string; label: string; icon: IconName }[]);
 
 	let failed = $state(false);
+	let retry = $state(0);
 	let ov = $state<Overview | null>(null);
 	$effect(() => {
 		if (!data.user) return;
+		void retry;
 		const url = memberURL('/api/overview', data.member);
 		const controller = new AbortController();
 		ov = null;
 		failed = false;
 		void (async () => {
 			try {
-				const response = await fetch(url, { signal: controller.signal });
+				const response = await fetch(url, {
+					signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)])
+				});
 				if (!response.ok) throw new Error();
 				const result: Overview = await response.json();
 				if (!controller.signal.aborted) ov = result;
@@ -188,7 +192,11 @@
 					</ul>
 				</section>
 			{:else if failed}
-				<p role="alert" class="surface state-panel">{m.overview_failed()}</p>
+				<div class="surface state-panel flex flex-wrap items-center justify-between gap-2">
+					<p role="alert">{m.overview_failed()}</p>
+					<button class="action" type="button" onclick={() => retry++}>{m.community_retry()}</button
+					>
+				</div>
 			{:else}
 				<p role="status" class="surface state-panel">{m.ride_loading()}</p>
 			{/if}

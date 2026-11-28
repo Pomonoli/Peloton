@@ -2,6 +2,7 @@
 	import BrandMark from '#lib/components/BrandMark.svelte';
 	import { APP_NAME } from '$app/env/public';
 	import { page } from '$app/state';
+	import { m } from '#lib/paraglide/messages.js';
 	import { refreshAll, goto } from '$app/navigation';
 	import {
 		confirmSecondFactor,
@@ -12,12 +13,7 @@
 
 	let { data }: { data: PageData } = $props();
 
-	// Post-login destination (e.g. the OAuth consent page). Constrained to a
-	// local path; the password endpoint applies the same guard server-side.
-	const nextDest = $derived.by(() => {
-		const n = page.url.searchParams.get('next') ?? '';
-		return n.startsWith('/') && !n.startsWith('//') ? n : '/';
-	});
+	const nextDest = $derived(data.next);
 
 	// A password sign-in that still needs its passkey lands here with ?challenge=.
 	const challenge = $derived(page.url.searchParams.get('challenge') ?? '');
@@ -227,7 +223,7 @@
 			<section class="space-y-2">
 				{#each data.oidcClients as client (client.id)}
 					<a
-						href={`/auth/oidc/${client.id}/start`}
+						href={`/auth/oidc/${client.id}/start?next=${encodeURIComponent(nextDest)}`}
 						class="flex items-center justify-between surface px-4 py-3 text-sm hover:border-accent-500 hover:bg-zinc-900"
 					>
 						<span class="flex items-center gap-3">
@@ -296,6 +292,7 @@
 					<input type="hidden" name="redirect" value={nextDest} />
 					{#if loginError}
 						<div
+							role="alert"
 							class="rounded border border-red-700/50 bg-red-950/30 px-3 py-2 text-xs text-red-300"
 						>
 							{loginError}
@@ -331,7 +328,9 @@
 			</section>
 		{/if}
 
-		{#if data.oidcClients.length === 0 && !data.passwordEnabled}
+		{#if data.failed}
+			<p class="surface state-panel" role="alert">{m.login_methods_failed()}</p>
+		{:else if data.oidcClients.length === 0 && !data.passwordEnabled}
 			<div
 				class="rounded-lg border border-amber-700/50 bg-amber-950/30 p-4 text-sm text-amber-200/80"
 			>

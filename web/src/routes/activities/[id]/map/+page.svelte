@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { m } from '#lib/paraglide/messages.js';
+	import { refreshAll } from '$app/navigation';
+	import { memberURL } from '#lib/member.js';
 	import ActivityMap from '#lib/components/ActivityMap.svelte';
 	import type { PageData } from './$types';
 
@@ -10,32 +12,41 @@
 	const track = $derived(data.mapTrack);
 </script>
 
-<section class="flex h-[calc(100dvh-4rem)] max-md:h-[calc(100dvh-7.5rem)] flex-col gap-3">
+<svelte:head><title>{m.detail_section_route()} · {a.title || m.ride_activity()}</title></svelte:head
+>
+
+<section class="flex min-h-[min(25rem,75dvh)] flex-col gap-3">
 	<header class="flex items-center justify-between gap-4">
 		<div class="min-w-0">
-			<a href={`/activities/${a.id}`} class="text-xs text-accent-400 hover:text-accent-300">
+			<a
+				href={memberURL(`/activities/${a.id}`, data.activityOwner)}
+				class="inline-flex min-h-11 items-center text-sm wrap-anywhere text-accent-300 hover:underline"
+			>
 				← {a.title || m.ride_activity()}
 			</a>
-			<h1 class="truncate page-title">{m.detail_section_route()}</h1>
+			<h1 class="page-title">{m.detail_section_route()}</h1>
 		</div>
 		{#if a.type === 'ride' && track.length > 1}
-			<a class="text-sm text-accent-300 hover:underline" href={`/activities/${a.id}/replay`}
+			<a class="action shrink-0" href={memberURL(`/activities/${a.id}/replay`, data.activityOwner)}
 				>{m.ride_replay()}</a
 			>
 		{/if}
 	</header>
 
 	{#if coordinates.length > 0}
-		<div class="min-h-0 flex-1">
+		<div class="h-[clamp(15rem,65dvh,48rem)]">
 			{#key a.id}
 				<ActivityMap {coordinates} {track} heightClass="h-full" />
 			{/key}
 		</div>
-	{:else}
-		<div
-			class="flex flex-1 items-center justify-center rounded-lg border border-dashed border-zinc-700 bg-zinc-900/30 text-sm text-zinc-400"
-		>
-			{m.detail_map_no_track()}
+	{:else if data.streamStatus === 'error'}
+		<div class="surface state-panel flex flex-wrap items-center justify-between gap-2">
+			<p role="alert">{m.activity_stream_failed()}</p>
+			<button type="button" class="action" onclick={() => refreshAll()}>
+				{m.community_retry()}
+			</button>
 		</div>
+	{:else}
+		<p class="surface state-panel">{m.detail_map_no_track()}</p>
 	{/if}
 </section>

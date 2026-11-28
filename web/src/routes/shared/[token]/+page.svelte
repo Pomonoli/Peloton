@@ -1,7 +1,15 @@
 <script lang="ts">
 	import { APP_NAME } from '$app/env/public';
+	import { page } from '$app/state';
+	import { signInURL } from '#lib/auth-navigation.js';
 	import SportIcon from '#lib/components/SportIcon.svelte';
-	import { formatDistance, formatDuration, formatRelativeDate, formatSpeed } from '#lib/format.js';
+	import {
+		formatDistance,
+		formatDuration,
+		formatElevation,
+		formatRelativeDate,
+		formatSpeed
+	} from '#lib/format.js';
 	import { m } from '#lib/paraglide/messages.js';
 
 	let { data } = $props();
@@ -29,23 +37,28 @@
 
 	let activity = $state<Activity | null>(null);
 	let owner = $state<Card | null>(null);
-	let error = $state<string | null>(null);
+	let error = $state<'missing' | 'session' | 'request' | null>(null);
+	let retry = $state(0);
 
 	async function load(token: string, signal: AbortSignal) {
 		try {
 			const res = await fetch(`/api/shared/${encodeURIComponent(token)}`, { signal });
 			if (signal.aborted) return;
 			if (res.status === 404) {
-				error = 'This link is invalid or has been revoked.';
+				error = 'missing';
 				return;
 			}
-			if (!res.ok) throw new Error((await res.text()).trim());
+			if (res.status === 401) {
+				error = 'session';
+				return;
+			}
+			if (!res.ok) throw new Error();
 			const body = await res.json();
 			if (signal.aborted) return;
 			activity = body.activity;
 			owner = body.owner;
-		} catch (e) {
-			if (!signal.aborted) error = (e as Error).message;
+		} catch {
+			if (!signal.aborted) error = 'request';
 		}
 	}
 
@@ -53,6 +66,7 @@
 
 	$effect(() => {
 		const token = data.token;
+		void retry;
 		const request = new AbortController();
 		activity = owner = error = null;
 		void load(token, request.signal);
@@ -60,13 +74,31 @@
 	});
 </script>
 
-<svelte:head><title>Shared activity · {APP_NAME}</title></svelte:head>
+<svelte:head><title>{m.activity_shared_title()} · {APP_NAME}</title></svelte:head>
 
 <div class="mx-auto max-w-2xl px-4 py-6">
 	{#if error}
-		<div class="rounded-lg border border-dashed p-8 text-center text-sm text-zinc-400">{error}</div>
+		<section class="surface state-panel space-y-3">
+			<h1 class="page-title">{m.activity_shared_title()}</h1>
+			<p role="alert">
+				{error === 'missing'
+					? m.activity_shared_revoked()
+					: error === 'session'
+						? m.activities_session_expired()
+						: m.activity_shared_failed()}
+			</p>
+			{#if error === 'request'}
+				<button type="button" class="action" onclick={() => retry++}>{m.community_retry()}</button>
+			{:else if error === 'session'}
+				<a href={signInURL(page.url)} class="action action-primary" data-sveltekit-reload>
+					{m.menu_signin()}
+				</a>
+			{:else}
+				<a href="/" class="action">{m.app_nav_return_home()}</a>
+			{/if}
+		</section>
 	{:else if activity}
-		<div class="mb-3 text-xs uppercase tracking-wide text-zinc-500">Shared activity</div>
+		<div class="mb-3 text-xs font-medium text-quiet">{m.activity_shared_title()}</div>
 		<header class="mb-4 flex items-center gap-3">
 			<SportIcon type={activity.type} size={28} />
 			<div class="min-w-0">
@@ -91,7 +123,7 @@
 			<div>
 				<div class="text-xs text-zinc-400">Distance</div>
 				<div class="metric-value text-base font-semibold sm:text-lg">
-					{formatDistance(activity.distance_m ?? 0)}
+					{formatDistance(activity.distance_m)}
 				</div>
 			</div>
 			<div>
@@ -114,17 +146,17 @@
 					</div>
 				</div>
 			{/if}
-			{#if activity.elevation_gain_m}<div>
+			{#if activity.elevation_gain_m != null}<div>
 					<div class="text-xs text-zinc-400">Elevation</div>
 					<div class="metric-value text-base font-semibold sm:text-lg">
-						{Math.round(activity.elevation_gain_m)} m
+						{formatElevation(activity.elevation_gain_m)}
 					</div>
 				</div>{/if}
-			{#if can('hr') && activity.avg_hr}<div>
+			{#if can('hr') && activity.avg_hr != null}<div>
 					<div class="text-xs text-zinc-400">Avg HR</div>
 					<div class="metric-value text-base font-semibold sm:text-lg">{activity.avg_hr} bpm</div>
 				</div>{/if}
-			{#if can('power') && activity.avg_power}<div>
+			{#if can('power') && activity.avg_power != null}<div>
 					<div class="text-xs text-zinc-400">Avg Power</div>
 					<div class="metric-value text-base font-semibold sm:text-lg">{activity.avg_power} W</div>
 				</div>{/if}
@@ -134,6 +166,6 @@
 			Powered by <a href="/" class="hover:underline">{APP_NAME}</a>
 		</p>
 	{:else}
-		<p class="text-sm text-zinc-400">Loading…</p>
+		<p role="status" class="surface state-panel">{m.ride_loading()}</p>
 	{/if}
 </div>

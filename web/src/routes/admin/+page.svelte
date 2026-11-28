@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { m } from '#lib/paraglide/messages.js';
+	import { refreshAll } from '$app/navigation';
 	import { formatDate } from '#lib/format.js';
 	import WorkerOnboarding from '#lib/components/WorkerOnboarding.svelte';
 	import WorkerPools from '#lib/components/WorkerPools.svelte';
@@ -8,16 +9,28 @@
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
+	let saving = $state(false);
+	let roleStatus = $state<'saved' | 'failed' | null>(null);
 
 	// Promote/demote a user (delegated administration: user → moderator → admin).
-	async function setRole(id: string, role: string) {
-		const res = await fetch(`/api/admin/users/${id}/role`, {
-			method: 'PUT',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ role })
-		});
-		if (!res.ok) {
-			alert('Failed to update role: ' + (await res.text()).trim());
+	async function setRole(id: string, current: string, select: HTMLSelectElement) {
+		if (saving) return;
+		saving = true;
+		roleStatus = null;
+		try {
+			const res = await fetch(`/api/admin/users/${id}/role`, {
+				method: 'PUT',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ role: select.value })
+			});
+			if (!res.ok) throw new Error();
+			await refreshAll();
+			roleStatus = 'saved';
+		} catch {
+			select.value = current;
+			roleStatus = 'failed';
+		} finally {
+			saving = false;
 		}
 	}
 </script>
@@ -39,6 +52,11 @@
 			<h2 class="section-title">{m.stat_users()}</h2>
 			<span class="text-xs text-zinc-500">{data.users.length}</span>
 		</header>
+		{#if roleStatus}
+			<p class="px-4 py-2 text-sm" role={roleStatus === 'failed' ? 'alert' : 'status'}>
+				{roleStatus === 'failed' ? m.admin_role_failed() : m.admin_role_saved()}
+			</p>
+		{/if}
 		<ul class="divide-y divide-zinc-800">
 			{#each data.users as u (u.id)}
 				<li
@@ -65,9 +83,10 @@
 						<span class="metric-value">{m.gear_activity_count({ count: u.activityCount })}</span>
 						<select
 							value={u.role}
-							onchange={(e) => setRole(u.id, (e.currentTarget as HTMLSelectElement).value)}
+							onchange={(event) => setRole(u.id, u.role, event.currentTarget)}
 							class="field"
-							aria-label="user role"
+							aria-label={m.admin_user_role({ name: u.displayName || u.username })}
+							disabled={saving}
 						>
 							<option value="user">user</option>
 							<option value="moderator">moderator</option>

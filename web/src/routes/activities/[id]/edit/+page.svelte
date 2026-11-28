@@ -56,6 +56,7 @@
 	}
 
 	async function save() {
+		if (saving) return;
 		saving = true;
 		errMsg = null;
 		const tags = tagsText
@@ -91,12 +92,11 @@
 			movingDurationS = movingMin.trim() === '' ? -1n : BigInt(Math.round(Number(movingMin) * 60));
 		}
 
-		if (mask.length === 0) {
-			goto(`/activities/${init.id}`);
-			return;
-		}
-
 		try {
+			if (mask.length === 0) {
+				await goto(`/activities/${init.id}`);
+				return;
+			}
 			await clients.activity.updateActivity({
 				id: init.id,
 				fieldMask: mask,
@@ -112,9 +112,10 @@
 				elevationGainM: elevationGain,
 				movingDurationS
 			});
-			goto(`/activities/${init.id}`);
+			await goto(`/activities/${init.id}`, { refreshAll: true });
 		} catch (e) {
 			errMsg = (e as Error).message;
+		} finally {
 			saving = false;
 		}
 	}

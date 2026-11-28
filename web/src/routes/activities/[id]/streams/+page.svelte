@@ -1,5 +1,8 @@
 <script lang="ts">
 	import StreamChart from '#lib/components/StreamChart.svelte';
+	import { refreshAll } from '$app/navigation';
+	import { memberURL } from '#lib/member.js';
+	import { m } from '#lib/paraglide/messages.js';
 	import { buildSeries } from '../streamSeries';
 	import type { PageData } from './$types';
 
@@ -18,14 +21,18 @@
 	const syncKey = $derived(`streams-${a.id}`);
 </script>
 
-<section class="flex h-[calc(100dvh-4rem)] max-md:h-[calc(100dvh-7.5rem)] flex-col gap-3">
-	<header class="flex items-center justify-between gap-4">
-		<div class="min-w-0">
-			<a href={`/activities/${a.id}`} class="text-xs text-accent-400 hover:text-accent-300">
-				← {a.title || 'Activity'}
-			</a>
-			<h1 class="truncate page-title">Streams</h1>
-		</div>
+<svelte:head
+	><title>{m.activity_streams_title()} · {a.title || m.ride_activity()}</title></svelte:head
+>
+
+<section class="space-y-3">
+	<header>
+		<a
+			href={memberURL(`/activities/${a.id}`, data.activityOwner)}
+			class="inline-flex min-h-11 items-center text-sm wrap-anywhere text-accent-300 hover:underline"
+			>← {a.title || m.ride_activity()}</a
+		>
+		<h1 class="page-title">{m.activity_streams_title()}</h1>
 	</header>
 
 	{#if isMerged && provenance.length > 0}
@@ -41,21 +48,24 @@
 	{/if}
 
 	{#if series.length > 0}
-		<div class="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+		<div class="min-w-0 space-y-3">
 			{#each series as s (s.label)}
-				<div class="surface p-3">
-					<div class="mb-1 text-xs font-medium uppercase tracking-wide" style:color={s.color}>
+				<section class="surface min-w-0 p-3">
+					<h2 class="section-title mb-1">
 						{s.label}{s.unit ? ` (${s.unit})` : ''}
-					</div>
+					</h2>
 					<StreamChart {offsets} series={[s]} height={180} {syncKey} />
-				</div>
+				</section>
 			{/each}
 		</div>
-	{:else}
-		<div
-			class="flex flex-1 items-center justify-center rounded-lg border border-dashed border-zinc-700 bg-zinc-900/30 text-sm text-zinc-400"
-		>
-			This activity has no stream data.
+	{:else if data.streamStatus === 'error'}
+		<div class="surface state-panel flex flex-wrap items-center justify-between gap-2">
+			<p role="alert">{m.activity_stream_failed()}</p>
+			<button type="button" class="action" onclick={() => refreshAll()}>
+				{m.community_retry()}
+			</button>
 		</div>
+	{:else}
+		<p class="surface state-panel">{m.activity_stream_empty()}</p>
 	{/if}
 </section>

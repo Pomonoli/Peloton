@@ -168,7 +168,14 @@ async function checkMapLegend(main) {
 			element.parentElement.getBoundingClientRect().bottom - element.getBoundingClientRect().bottom
 	);
 	assert.ok(Math.abs(gap - 12) < 1, `Expected a 12px gap beneath the legend, got ${gap}px`);
-	assert.equal(await main.locator('.maplibregl-ctrl-attrib').count(), 0);
+	const attribution = main.locator('.maplibregl-ctrl-attrib').filter({ visible: true });
+	await attribution.waitFor();
+	const toggle = attribution.getByLabel('Toggle attribution');
+	const osm = attribution.getByRole('link', { name: 'OpenStreetMap', exact: true });
+	if (!(await osm.isVisible()) && (await toggle.isVisible())) await toggle.click();
+	await osm.waitFor();
+	await attribution.getByRole('link', { name: 'OpenFreeMap', exact: true }).waitFor();
+	if (await toggle.isVisible()) await toggle.click();
 }
 
 async function drag(page, start, end, touch) {

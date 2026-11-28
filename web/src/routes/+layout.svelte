@@ -93,11 +93,7 @@
 		},
 		{
 			title: 'Account',
-			items: [
-				...accountItems.slice(0, -1),
-				{ href: '/review', label: 'Review queue', icon: 'review' },
-				...accountItems.slice(-1)
-			]
+			items: accountItems
 		},
 		...(isAdmin
 			? [
@@ -151,6 +147,7 @@
 		return (
 			current === href ||
 			(href !== '/' && current.startsWith(href + '/')) ||
+			(href === '/activities' && current === '/review') ||
 			(href === '/segments' && current.startsWith('/segment/')) ||
 			(href === '/records' && current.startsWith('/best-efforts/'))
 		);
@@ -188,7 +185,6 @@
 				'/stats',
 				'/records',
 				'/head-to-head',
-				'/gear',
 				'/riders'
 			].includes(href)
 		)
@@ -404,11 +400,15 @@
 		{#if data.user && data.user.email && !data.user.emailVerified}
 			<div class="border-b border-amber-700/40 bg-amber-950/30 px-6 py-2 text-xs text-amber-200">
 				<div class="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-x-3 gap-y-1">
-					<span>Please verify your email address ({data.user.email}).</span>
+					<span class="min-w-0 wrap-anywhere"
+						>Please verify your email address ({data.user.email}).</span
+					>
 					{#if resendState === 'sent'}
-						<span class="text-emerald-300">Verification email sent — check your inbox.</span>
+						<span role="status" class="text-emerald-300"
+							>Verification email sent — check your inbox.</span
+						>
 					{:else if resendState === 'error'}
-						<span class="text-red-300">Couldn't send — try again shortly.</span>
+						<span role="alert" class="text-red-300">Couldn't send — try again shortly.</span>
 					{:else}
 						<button
 							type="button"

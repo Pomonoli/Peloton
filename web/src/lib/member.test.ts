@@ -47,7 +47,10 @@ it('requires a current user and handles unavailable member cards', async () => {
 	const fetch = vi.fn<typeof globalThis.fetch>();
 	await expect(
 		loadMemberPage({ fetch, parent: async () => ({ user: null }), url })
-	).rejects.toMatchObject({ status: 302, location: '/login' });
+	).rejects.toMatchObject({
+		status: 302,
+		location: '/login?next=%2Factivities%3Fmember%3Dunknown'
+	});
 	expect(fetch).not.toHaveBeenCalled();
 	for (const [httpStatus, status] of [
 		[401, 302],

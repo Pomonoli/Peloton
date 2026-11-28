@@ -1,3 +1,5 @@
+import { m } from '#lib/paraglide/messages.js';
+import { signInURL } from '#lib/auth-navigation.js';
 import { error, redirect } from '@sveltejs/kit';
 import { connectClients, isUnauthenticated, Code, ConnectError } from '#lib/connect.js';
 import { protoTimestampToISO } from '#lib/proto-helpers.js';
@@ -7,7 +9,7 @@ import type { PageLoad } from './$types';
 export const load: PageLoad = async ({ fetch, url, parent }) => {
 	const { user, permissions } = await parent();
 	if (!user) {
-		redirect(302, '/login');
+		redirect(302, signInURL(url));
 	}
 	if (!permissions.includes('admin')) {
 		error(403, 'Admin only');
@@ -23,12 +25,12 @@ export const load: PageLoad = async ({ fetch, url, parent }) => {
 		};
 	} catch (err) {
 		if (isUnauthenticated(err)) {
-			redirect(302, '/login');
+			redirect(302, signInURL(url));
 		}
 		if (err instanceof ConnectError && err.code === Code.PermissionDenied) {
 			error(403, 'Admin only');
 		}
-		error(500, (err as Error).message);
+		error(500, m.account_admin_load_failed());
 	}
 };
 

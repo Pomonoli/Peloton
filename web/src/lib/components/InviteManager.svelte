@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { formatDate } from '#lib/format.js';
+	import { m } from '#lib/paraglide/messages.js';
 
 	type Invite = {
 		id: string;
@@ -18,22 +19,30 @@
 	let email = $state('');
 	let expiresDays = $state(30);
 	let creating = $state(false);
+	let revoking = $state(false);
+	let loadState = $state<'loading' | 'ready' | 'failed'>('loading');
 	let error = $state<string | null>(null);
+	let copyStatus = $state('');
 	let newInvite = $state<{ code: string; signup_url: string } | null>(null);
 
 	async function load() {
+		loadState = 'loading';
 		try {
 			const res = await fetch('/api/admin/invites');
-			if (res.ok) invites = (await res.json()).invites ?? [];
+			if (!res.ok) throw new Error();
+			invites = (await res.json()).invites ?? [];
+			loadState = 'ready';
 		} catch {
-			/* ignore */
+			loadState = 'failed';
 		}
 	}
 	onMount(load);
 
 	async function create() {
+		if (creating || revoking) return;
 		creating = true;
 		error = null;
+		copyStatus = '';
 		newInvite = null;
 		try {
 			const res = await fetch('/api/admin/invites', {
@@ -41,24 +50,39 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ role, email: email.trim(), expires_in_days: expiresDays })
 			});
-			if (!res.ok) throw new Error((await res.text()).trim());
+			if (!res.ok) throw new Error();
 			const body = await res.json();
 			newInvite = { code: body.code, signup_url: body.signup_url };
 			email = '';
 			await load();
-		} catch (e) {
-			error = (e as Error).message;
+		} catch {
+			error = m.admin_invite_create_failed();
 		} finally {
 			creating = false;
 		}
 	}
 
 	async function revoke(id: string) {
+		if (creating || revoking) return;
+		revoking = true;
+		error = null;
 		try {
-			await fetch(`/api/admin/invites/${id}/revoke`, { method: 'POST' });
+			const res = await fetch(`/api/admin/invites/${id}/revoke`, { method: 'POST' });
+			if (!res.ok) throw new Error();
 			await load();
 		} catch {
-			/* ignore */
+			error = m.admin_invite_revoke_failed();
+		} finally {
+			revoking = false;
+		}
+	}
+
+	async function copyInvite(url: string) {
+		try {
+			await navigator.clipboard.writeText(url);
+			copyStatus = m.admin_invite_copied();
+		} catch {
+			copyStatus = m.admin_invite_copy_failed();
 		}
 	}
 
@@ -72,7 +96,7 @@
 
 <section class="surface">
 	<header class="border-b border-zinc-800 px-5 py-3">
-		<h2 class="text-sm font-medium uppercase tracking-wide text-zinc-400">Invites</h2>
+		<h2 class="section-title">Invites</h2>
 		<p class="mt-1 text-xs text-zinc-500">
 			Mint a single-use code so someone can self-register. The code is shown once — share the signup
 			link with the invitee.
@@ -81,14 +105,16 @@
 
 	<div class="space-y-4 p-5">
 		<!-- Create -->
-		<div class="flex flex-wrap items-end gap-3">
+		<form
+			class="flex flex-wrap items-end gap-3"
+			onsubmit={(event) => {
+				event.preventDefault();
+				void create();
+			}}
+		>
 			<div>
 				<label for="inv-role" class="mb-1 block text-xs text-zinc-500">Role</label>
-				<select
-					id="inv-role"
-					bind:value={role}
-					class="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-sm focus:border-accent-400 focus:outline-none"
-				>
+				<select id="inv-role" bind:value={role} class="field">
 					<option value="user">user</option>
 					<option value="admin">admin</option>
 				</select>
@@ -99,32 +125,31 @@
 					id="inv-expires"
 					type="number"
 					min="1"
+					required
 					bind:value={expiresDays}
-					class="w-24 rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-sm focus:border-accent-400 focus:outline-none"
+					class="field w-24"
 				/>
 			</div>
-			<div class="flex-1">
+			<div class="min-w-32 flex-1">
 				<label for="inv-email" class="mb-1 block text-xs text-zinc-500">Pin email (optional)</label>
 				<input
 					id="inv-email"
 					type="email"
 					bind:value={email}
 					placeholder="alice@example.com"
-					class="w-full rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-sm focus:border-accent-400 focus:outline-none"
+					class="field w-full"
 				/>
 			</div>
-			<button
-				type="button"
-				disabled={creating}
-				onclick={create}
-				class="rounded bg-accent-500 px-3 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-600 disabled:opacity-50"
-			>
+			<button type="submit" disabled={creating || revoking} class="action action-primary">
 				{creating ? 'Creating…' : 'Create invite'}
 			</button>
-		</div>
+		</form>
 
 		{#if error}
-			<div class="rounded border border-red-700/50 bg-red-950/30 px-3 py-2 text-xs text-red-300">
+			<div
+				role="alert"
+				class="rounded border border-red-700/50 bg-red-950/30 px-3 py-2 text-xs text-red-300"
+			>
 				{error}
 			</div>
 		{/if}
@@ -139,20 +164,27 @@
 				<code class="mt-1 block break-all rounded bg-zinc-950/60 px-2 py-1 font-mono text-amber-100"
 					>{newInvite.signup_url}</code
 				>
-				<button
-					type="button"
-					onclick={() => navigator.clipboard?.writeText(newInvite!.signup_url)}
-					class="mt-1 rounded border border-amber-700/50 px-2 py-0.5 text-amber-200 hover:bg-amber-900/30 max-md:py-2"
+				<button type="button" onclick={() => copyInvite(newInvite!.signup_url)} class="action mt-2"
 					>Copy link</button
 				>
+				{#if copyStatus}<p role="status" class="mt-1">{copyStatus}</p>{/if}
 			</div>
 		{/if}
 
 		<!-- List -->
-		{#if invites.length > 0}
+		{#if loadState === 'failed'}
+			<div class="flex flex-wrap items-center justify-between gap-2 text-sm text-quiet">
+				<p role="alert">{m.admin_invites_load_failed()}</p>
+				<button type="button" class="action" onclick={load}>{m.community_retry()}</button>
+			</div>
+		{:else if loadState === 'loading'}
+			<p role="status" class="text-sm text-quiet">{m.ride_loading()}</p>
+		{:else if invites.length > 0}
 			<ul class="divide-y divide-zinc-800 rounded border border-zinc-800">
 				{#each invites as i (i.id)}
-					<li class="flex items-center justify-between gap-4 px-3 py-2 text-xs max-md:flex-wrap">
+					<li
+						class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs wrap-anywhere"
+					>
 						<div>
 							<span class="font-mono text-zinc-300">{i.prefix}</span>
 							<span
@@ -169,8 +201,9 @@
 						{#if i.status === 'active'}
 							<button
 								type="button"
+								disabled={revoking || creating}
 								onclick={() => revoke(i.id)}
-								class="rounded border border-zinc-700 px-2 py-1 text-zinc-400 hover:border-red-600 hover:text-red-300 max-md:py-2"
+								class="action hover:text-red-300"
 							>
 								Revoke
 							</button>
@@ -178,6 +211,8 @@
 					</li>
 				{/each}
 			</ul>
+		{:else}
+			<p class="text-sm text-quiet">{m.admin_invites_empty()}</p>
 		{/if}
 	</div>
 </section>
