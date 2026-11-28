@@ -54,6 +54,14 @@ type User struct {
 	LastLoginAt *time.Time
 }
 
+// SystemAdminUsername identifies the dedicated instance account.
+const SystemAdminUsername = "admin"
+
+// IsCyclingRider reports whether the user can participate in cycling community views.
+func (u User) IsCyclingRider() bool {
+	return !strings.EqualFold(u.Username, SystemAdminUsername)
+}
+
 // Credentials holds the user's encoded Argon2id hash. Kept separate from
 // User so most code paths never load it (and never accidentally serialise
 // it to a response). The hash format is the standard encoded string:

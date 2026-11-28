@@ -12,6 +12,7 @@ import (
 // Visibility grants authenticated members access to ordinary activities.
 type Visibility struct {
 	Zones port.PrivacyZoneRepo
+	Users port.UserReader
 }
 
 func NewVisibility() *Visibility { return &Visibility{} }
@@ -40,12 +41,31 @@ func (v *Visibility) Resolve(ctx context.Context, act domain.Activity, viewer *d
 		return Viewer{}, false
 	}
 	result := Viewer{viewer: viewer, IsOwner: *viewer == act.UserID}
+	if !result.IsOwner && !v.cyclingRider(ctx, act.UserID) {
+		return Viewer{}, false
+	}
 	zones, err := v.zonesForMember(ctx, act.UserID, result.IsOwner)
 	if err != nil {
 		return Viewer{}, false
 	}
 	result.Zones = zones
 	return result, true
+}
+
+// ResolveCycling applies cycling eligibility to all viewers, including the owner.
+func (v *Visibility) ResolveCycling(ctx context.Context, act domain.Activity, viewer domain.UserID) (Viewer, bool) {
+	if viewer == act.UserID && !v.cyclingRider(ctx, viewer) {
+		return Viewer{}, false
+	}
+	return v.Resolve(ctx, act, &viewer)
+}
+
+func (v *Visibility) cyclingRider(ctx context.Context, owner domain.UserID) bool {
+	if v == nil || v.Users == nil {
+		return true
+	}
+	u, err := v.Users.GetUser(ctx, owner)
+	return err == nil && u.IsCyclingRider()
 }
 
 func (v *Visibility) zonesForMember(ctx context.Context, owner domain.UserID, isOwner bool) ([]domain.PrivacyZone, error) {

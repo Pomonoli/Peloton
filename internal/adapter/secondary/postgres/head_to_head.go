@@ -13,7 +13,8 @@ const comparisonRidesSQL = `
 	WITH rides AS (
 		SELECT a.id, a.user_id, a.primary_stream_source_id, a.provider_restricted
 		FROM activities a
-		WHERE a.user_id IN ($1, $2) AND a.type = 'ride' AND a.deleted_at IS NULL AND ((NOT a.hidden_by_admin AND NOT a.provider_restricted) OR a.user_id = $3)
+		WHERE a.user_id IN ($1, $2) AND a.type = 'ride' AND a.deleted_at IS NULL AND ` + cyclingActivitySQL + `
+			AND ((NOT a.hidden_by_admin AND NOT a.provider_restricted) OR a.user_id = $3)
 	)`
 
 // Head-to-Head uses recorded local efforts. Derived sources may copy data

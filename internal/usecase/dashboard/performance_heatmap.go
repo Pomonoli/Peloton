@@ -203,7 +203,7 @@ func (m *PerformanceMaps) Track(ctx context.Context, viewer domain.UserID, id do
 	if err != nil {
 		return nil, err
 	}
-	access, visible := m.Visibility.Resolve(ctx, activity, &viewer)
+	access, visible := m.Visibility.ResolveCycling(ctx, activity, viewer)
 	if !visible || activity.Type != domain.ActivityTypeRide || activity.PrimaryStreamSourceID == nil {
 		return nil, domain.ErrNotFound
 	}

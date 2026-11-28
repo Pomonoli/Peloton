@@ -27,7 +27,7 @@ func (r *ActivityRepo) ListSpeedDistance(ctx context.Context, rider domain.UserI
 	}
 	rows, err := dbtx(ctx, r.pool).Query(ctx, `
 		SELECT id, title, start_time, distance_m, moving_duration_s
-		FROM activities WHERE `+where+`
+		FROM activities a WHERE `+where+` AND `+cyclingActivitySQL+`
 			AND distance_m > 0 AND distance_m < 'Infinity'::float8
 			AND moving_duration_s > 0 AND moving_duration_s <= elapsed_duration_s
 			AND moving_duration_s <= 9223372036
@@ -61,7 +61,7 @@ const sharedRideActivitiesSQL = `
 	WHERE a.user_id = %s AND a.type = 'ride' AND NOT a.is_virtual AND a.deleted_at IS NULL
 		AND a.primary_stream_source_id IS NOT NULL
 		AND ((NOT a.hidden_by_admin AND NOT a.provider_restricted) OR a.user_id = $3)
-		AND ` + comparisonSourceSQL
+		AND ` + cyclingActivitySQL + ` AND ` + comparisonSourceSQL
 
 func (r *ActivityRepo) ListSharedRidePairs(
 	ctx context.Context, viewer, first, second domain.UserID, from, to time.Time, visibility int16, maskKey string,

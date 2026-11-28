@@ -263,15 +263,20 @@ func (r *SegmentRepo) ListSegmentCandidatesForActivity(
 
 // Locally timed efforts use the same segment distance and elapsed time as
 // the comparison views, including efforts written by earlier releases.
-const segmentEffortReadColumns = `
+const segmentEffortBaseColumns = `
 	e.id, e.segment_id, e.activity_id, e.activity_source_id, e.user_id,
 	e.start_time, e.elapsed_s, e.moving_s, e.start_offset, e.end_offset,
 	e.avg_heart_rate_bpm, e.max_heart_rate_bpm, e.avg_power_w, e.avg_cadence,
 	CASE WHEN e.provider_effort_external_id IS NULL AND e.elapsed_s > 0 AND e.elapsed_s < 'Infinity'::float8
 	     THEN s.distance_m / e.elapsed_s ELSE e.avg_speed_mps END AS avg_speed_mps,
-	e.personal_rank, e.instance_rank, e.is_personal_record, e.is_instance_record,
-	e.provider_effort_external_id, e.created_at
-`
+	e.personal_rank, `
+
+const segmentEffortReadColumns = segmentEffortBaseColumns + `
+	e.instance_rank, e.is_personal_record, e.is_instance_record, e.provider_effort_external_id, e.created_at`
+
+const segmentEffortRankedColumns = segmentEffortBaseColumns + `
+	COALESCE(ranking.place, 0), e.is_personal_record, COALESCE(ranking.place = 1, false),
+	e.provider_effort_external_id, e.created_at`
 
 // SaveSegmentEffort upserts by natural key (segment_id, activity_source_id,
 // start_offset). Reimports of the same source replace any previously
@@ -421,16 +426,29 @@ const canonicalSegmentSourceSQL = `EXISTS (
 	  AND ` + canonicalPerformanceSourceSQL + `
 )`
 
-// ListEffortsForActivity returns every effort across every source of the
-// activity. Ordered by start_time so the UI can render them along the
-// activity's timeline.
+const segmentInstanceActivitySQL = sharedActivitySQL + ` AND ` + cyclingActivitySQL
+
+// Resolve the current instance rank on activity and personal effort reads.
+// Persisted ranks can predate an eligibility or visibility change.
+const segmentEffortRankSQL = `
+	LEFT JOIN LATERAL (
+		SELECT count(*) + 1 AS place
+		FROM (VALUES (e.segment_id, e.elapsed_s, e.start_time, e.id)) target(segment_id, elapsed_s, start_time, id)
+		JOIN segment_efforts e ON e.segment_id = target.segment_id
+		JOIN activities a ON a.id = e.activity_id
+		WHERE (e.elapsed_s, e.start_time, e.id) < (target.elapsed_s, target.start_time, target.id)
+		  AND ` + catalogEffortSQL + ` AND ` + segmentInstanceActivitySQL + `
+	) ranking ON s.source <> 'strava_catalog' AND ` + segmentInstanceActivitySQL + `
+`
+
+// ListEffortsForActivity returns the activity's canonical efforts in timeline order.
 func (r *SegmentRepo) ListEffortsForActivity(ctx context.Context, id domain.ActivityID) ([]domain.SegmentEffort, error) {
 	db := dbtx(ctx, r.pool)
 	rows, err := db.Query(ctx,
-		`SELECT `+segmentEffortReadColumns+`
+		`SELECT `+segmentEffortRankedColumns+`
 		   FROM segment_efforts e
 		   JOIN segments s ON s.id = e.segment_id
-		   JOIN activities a ON a.id = e.activity_id
+		   JOIN activities a ON a.id = e.activity_id `+segmentEffortRankSQL+`
 		  WHERE e.activity_id = $1 AND `+catalogEffortSQL+`
 		  ORDER BY e.start_time, e.id`,
 		id.UUID(),
@@ -464,10 +482,10 @@ func (r *SegmentRepo) ListEffortsForSegment(
 	switch scope {
 	case port.LeaderboardScopePersonalOnly:
 		rows, err = db.Query(ctx,
-			`SELECT `+segmentEffortReadColumns+`
+			`SELECT `+segmentEffortRankedColumns+`
 			   FROM segment_efforts e
 			   JOIN segments s ON s.id = e.segment_id
-			   JOIN activities a ON a.id = e.activity_id
+			   JOIN activities a ON a.id = e.activity_id `+segmentEffortRankSQL+`
 			  WHERE e.segment_id = $1 AND e.user_id = $2 AND a.deleted_at IS NULL AND `+catalogEffortSQL+communityReadSQL(ctx, "a.")+`
 			  ORDER BY e.elapsed_s, e.start_time, e.id
 			  LIMIT $3 OFFSET $4`,
@@ -495,7 +513,7 @@ func (r *SegmentRepo) listInstanceSegmentEfforts(ctx context.Context, segmentID 
 			   FROM segment_efforts e
 			   JOIN segments s ON s.id = e.segment_id
 			   JOIN activities a ON a.id = e.activity_id
-			  WHERE e.segment_id = $1 AND NOT a.provider_restricted AND NOT a.hidden_by_admin AND `+catalogEffortSQL+`
+			  WHERE e.segment_id = $1 AND `+segmentInstanceActivitySQL+` AND `+catalogEffortSQL+`
 			    AND (
 			        (s.source = 'native' AND s.scope = 'instance')
 			        OR (s.source = 'native' AND s.scope = 'private' AND s.owner_user_id = $2)
@@ -542,9 +560,9 @@ func (r *SegmentRepo) RecomputeRanksForSegment(ctx context.Context, segmentID do
 			SELECT
 				e.id,
 				ROW_NUMBER() OVER (PARTITION BY e.user_id ORDER BY e.elapsed_s, e.start_time, e.id) AS personal_rank,
-				CASE WHEN s.source = 'strava_catalog' OR a.provider_restricted OR a.hidden_by_admin THEN 0
+				CASE WHEN s.source = 'strava_catalog' OR NOT (`+segmentInstanceActivitySQL+`) THEN 0
 				     ELSE ROW_NUMBER() OVER (
-				       PARTITION BY (a.provider_restricted OR a.hidden_by_admin)
+				       PARTITION BY (`+segmentInstanceActivitySQL+`)
 				       ORDER BY e.elapsed_s, e.start_time, e.id) END AS instance_rank
 			  FROM segment_efforts e
 			  JOIN segments s ON s.id = e.segment_id
@@ -741,7 +759,7 @@ const segmentCurrentWinnerSQL = `
 		FROM segment_efforts e
 		JOIN activities a ON a.id = e.activity_id
 		WHERE e.segment_id = s.id AND s.source <> 'strava_catalog'
-		  AND NOT a.hidden_by_admin AND NOT a.provider_restricted
+		  AND ` + segmentInstanceActivitySQL + `
 		  AND e.elapsed_s > 0 AND e.elapsed_s < 'Infinity'::float8
 		  AND ` + catalogEffortSQL + `
 		ORDER BY e.elapsed_s, e.start_time, e.id

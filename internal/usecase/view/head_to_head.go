@@ -93,7 +93,7 @@ func (h *HeadToHead) Compare(ctx context.Context, viewer domain.UserID, first, s
 
 func (h *HeadToHead) riders(ctx context.Context, viewer domain.UserID, first, second string) ([2]domain.User, error) {
 	var out [2]domain.User
-	caller, err := h.Members.Get(ctx, viewer, viewer.String())
+	caller, err := h.Members.lookup(ctx, viewer, viewer.String())
 	if err != nil {
 		return out, err
 	}
@@ -104,6 +104,9 @@ func (h *HeadToHead) riders(ctx context.Context, viewer domain.UserID, first, se
 	riders := [2]domain.User{caller}
 	for i, key := range []string{first, second} {
 		if i == 0 && key == "" {
+			if !caller.IsCyclingRider() {
+				return out, domain.ErrNotFound
+			}
 			continue
 		}
 		rider, err := h.Members.Get(ctx, viewer, key)

@@ -15,6 +15,14 @@ type Members struct {
 }
 
 func (m *Members) Get(ctx context.Context, viewer domain.UserID, member string) (domain.User, error) {
+	u, err := m.lookup(ctx, viewer, member)
+	if err == nil && !u.IsCyclingRider() {
+		return domain.User{}, domain.ErrNotFound
+	}
+	return u, err
+}
+
+func (m *Members) lookup(ctx context.Context, viewer domain.UserID, member string) (domain.User, error) {
 	if viewer == (domain.UserID{}) {
 		return domain.User{}, ErrForbidden
 	}
@@ -50,6 +58,9 @@ func (m *Members) List(ctx context.Context, viewer domain.UserID) ([]domain.Comm
 			return nil, err
 		}
 		for _, u := range users {
+			if !u.IsCyclingRider() {
+				continue
+			}
 			members = append(members, domain.CommunityMember{UserID: u.ID, Username: u.Username, DisplayName: u.DisplayName})
 		}
 		if next == "" {

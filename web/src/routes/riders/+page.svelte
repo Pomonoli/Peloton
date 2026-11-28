@@ -67,8 +67,7 @@
 			const response = await fetch('/api/riders', { signal: request.signal });
 			if (!response.ok) throw new Error();
 			const next = (await response.json()) as { members: Member[] };
-			if (!request.signal.aborted)
-				members = next.members.filter((member) => member.username.trim().toLowerCase() !== 'admin');
+			if (!request.signal.aborted) members = next.members;
 		} catch {
 			if (!request.signal.aborted) failed = true;
 		} finally {

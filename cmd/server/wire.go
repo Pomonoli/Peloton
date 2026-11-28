@@ -785,7 +785,7 @@ func wireAppGeocoder(app *App, cfg *config.Config, logger *slog.Logger) {
 
 // wireAppViews builds the read-side use cases REST and Connect both render from.
 func wireAppViews(app *App, logger *slog.Logger) {
-	app.Visibility2 = &view.Visibility{Zones: app.Visibility}
+	app.Visibility2 = &view.Visibility{Zones: app.Visibility, Users: app.Users}
 	if app.PerformanceMaps != nil {
 		app.PerformanceMaps.Visibility = app.Visibility2
 	}

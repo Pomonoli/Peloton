@@ -82,6 +82,7 @@ try {
 		page.setDefaultTimeout(7500);
 		const errors = [];
 		let improved = false;
+		let systemSession = false;
 		let documents = 0;
 		page.on('pageerror', (error) => errors.push(error.message));
 
@@ -92,7 +93,10 @@ try {
 			const filtered = url.searchParams.get('exclude_downhills') === 'true';
 			const fixtures = {
 				'/cairn.v1.AuthService/GetCurrentUser': {
-					user: { id: you.id, username: you.username, displayName: you.display_name }
+					user: systemSession
+						? { id: 'admin', username: 'admin', displayName: 'System Admin' }
+						: { id: you.id, username: you.username, displayName: you.display_name },
+					permissions: ['admin']
 				},
 				'/api/overview': {
 					totals: { count: 0, distance_m: 0, moving_s: 0, elevation_gain_m: 0 },
@@ -268,6 +272,23 @@ try {
 			(url) => url.searchParams.get('first') === 'mira' && url.searchParams.get('member') === 'sam'
 		);
 		assert.equal(await picker.inputValue(), 'sam');
+		if (!mobile) {
+			systemSession = true;
+			await page.goto(origin + '/head-to-head');
+			const first = page.getByLabel('First rider', { exact: true });
+			await first.locator('option[value="ada"]').waitFor({ state: 'attached' });
+			assert.equal(await first.inputValue(), '');
+			assert.equal(await first.locator('option[value="admin"]').count(), 0);
+			assert.equal(await picker.locator('option[value="admin"]').count(), 0);
+			await first.selectOption('mira');
+			await page.waitForURL(origin + '/head-to-head?first=mira');
+			await picker.selectOption('sam');
+			await page.waitForURL(
+				(url) =>
+					url.searchParams.get('first') === 'mira' && url.searchParams.get('member') === 'sam'
+			);
+			await page.getByRole('tabpanel', { name: 'Segments' }).getByText('Canal Sprint').waitFor();
+		}
 		assert.deepEqual(errors, []);
 		await page.close();
 	}

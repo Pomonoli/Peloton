@@ -26,12 +26,12 @@ const territoryRidesSQL = `
 	LEFT JOIN territory_activity_cache c ON c.activity_id=a.id AND c.source_id=p.id
 		AND c.source_revision=p.heatmap_revision AND c.algorithm=$3
 	WHERE a.type='ride' AND a.deleted_at IS NULL AND ` + sharedActivitySQL + `
-		AND a.primary_stream_source_id IS NOT NULL AND a.start_time >= $1 AND a.start_time <= $2`
+		AND ` + cyclingRiderSQL + ` AND a.primary_stream_source_id IS NOT NULL AND a.start_time >= $1 AND a.start_time <= $2`
 
 // The assigned color index is retained through renames and account removals.
 const territoryRidersSQL = `
 	SELECT id, username, display_name, territory_color_index - 1 AS color_index
-	FROM users WHERE status <> 'deleted'`
+	FROM users u WHERE status <> 'deleted' AND ` + cyclingRiderSQL
 
 type TerritoryRepo struct{ pool *pgxpool.Pool }
 

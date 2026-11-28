@@ -11,8 +11,10 @@ import (
 	"github.com/opencairn-org/cairn-core/internal/port"
 )
 
-// Use the same live activity and source predicates for the representative and
-// all results. Moderation and source changes take effect even while queued.
+const visibleRouteRideSQL = currentRouteActivity + ` AND ` + currentRouteTrack + ` AND ` + sharedRouteActivity + ` AND ` + cyclingRiderSQL
+
+// A stored representative owned by the system account can still group eligible
+// riders' recordings. Display the best matching eligible recording for that route.
 const routeAnchorData = `
 	SELECT rr.id, a.user_id, t.activity_id, t.kind,
 		CASE WHEN a.distance_m > 0 AND a.distance_m < 'Infinity'::float8 THEN a.distance_m ELSE t.length_m END AS distance_m,
@@ -25,9 +27,22 @@ const routeAnchorData = `
 					ST_SetSRID(ST_MakePoint(a.start_lng, a.start_lat), 4326)::geography, zone.radius_m, false)
 			) THEN NULLIF(btrim(a.start_place), '') END AS place
 	FROM recorded_routes rr
-	JOIN recorded_route_tracks t ON t.activity_id = rr.anchor_id
+	JOIN recorded_route_tracks t ON t.activity_id = CASE
+		WHEN EXISTS (
+			SELECT 1 FROM activities a WHERE a.id = rr.anchor_id AND ` + cyclingActivitySQL + `
+		) THEN rr.anchor_id
+		ELSE (
+			SELECT m.activity_id
+			FROM recorded_route_matches m
+			JOIN recorded_route_tracks t ON t.activity_id = m.activity_id
+			JOIN activities a ON a.id = m.activity_id ` + currentRouteSource + `
+			WHERE m.route_id = rr.id AND ` + visibleRouteRideSQL + `
+			ORDER BY m.overlap DESC, a.start_time, m.activity_id
+			LIMIT 1
+		)
+	END
 	JOIN activities a ON a.id = t.activity_id ` + currentRouteSource + `
-	WHERE ` + currentRouteActivity + ` AND ` + currentRouteTrack + ` AND ` + sharedRouteActivity
+	WHERE rr.anchor_id IS NOT NULL AND ` + visibleRouteRideSQL
 
 const routeRideData = `
 	SELECT m.route_id, a.id, a.user_id, a.title, a.start_time, a.timezone,
@@ -37,7 +52,7 @@ const routeRideData = `
 	FROM recorded_route_matches m
 	JOIN recorded_route_tracks t ON t.activity_id = m.activity_id
 	JOIN activities a ON a.id = m.activity_id ` + currentRouteSource + `
-	WHERE ` + currentRouteActivity + ` AND ` + currentRouteTrack + ` AND ` + sharedRouteActivity
+	WHERE ` + visibleRouteRideSQL
 
 const routeRiderData = `
 	SELECT rides.route_id, u.id, u.username::text AS username, u.display_name,

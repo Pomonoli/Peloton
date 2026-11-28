@@ -1351,7 +1351,7 @@ func (r *ActivityRepo) ListMemberActivities(
 		`SELECT `+activityColumns+`
 		   FROM activities a
 		   WHERE `+communityActivitySQL+`
-		     AND a.user_id = $2
+		     AND a.user_id = $2 AND `+cyclingActivitySQL+`
 		   ORDER BY a.start_time DESC, a.id DESC
 		   LIMIT $3 OFFSET $4`,
 		viewerID.UUID(), ownerID.UUID(), limit, offset)

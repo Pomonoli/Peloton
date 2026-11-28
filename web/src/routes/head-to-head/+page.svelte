@@ -37,26 +37,19 @@
 	const excludeDownhills = $derived(page.url.searchParams.get('exclude_downhills') === 'true');
 	const comparison = $derived(result?.pair === pair ? result.comparison : null);
 	const recordsCurrent = $derived(!!comparison && result?.excludeDownhills === excludeDownhills);
-	const self = $derived(
-		members.find((member) => member.id === data.user.id) ?? {
-			id: data.user.id,
-			username: data.user.username,
-			display_name: data.user.displayName,
-			avatar_url: data.user.avatarUrl ?? ''
-		}
-	);
+	const self = $derived(members.find((member) => member.id === data.user.id));
 	const firstListed = $derived(
 		data.first
 			? members.find((member) => member.username === data.first || member.id === data.first)
 			: self
 	);
-	const you = $derived(comparison?.first ?? firstListed ?? self);
+	const you = $derived(comparison?.first ?? firstListed);
 	const opponents = $derived(members.filter((member) => member.id !== firstListed?.id));
 	const listed = $derived(
 		opponents.find((member) => member.username === data.member || member.id === data.member)
 	);
 	const opponent = $derived(comparison?.opponent ?? listed);
-	const firstName = $derived(riderName(you));
+	const firstName = $derived(you ? riderName(you) : m.comparison_first_rider());
 	const opponentName = $derived(opponent ? riderName(opponent) : m.comparison_opponent());
 	const score = $derived(tab === 'segments' ? comparison?.segment_score : comparison?.record_score);
 	const segments = $derived(segmentRows(comparison?.segments ?? [], opponentName, firstName));
@@ -109,7 +102,7 @@
 	$effect(() => {
 		const exclude = excludeDownhills;
 		const requestedPair = pair;
-		if (!data.member) {
+		if (!data.member || (!data.first && !self)) {
 			result = undefined;
 			loading = false;
 			error = '';
@@ -160,7 +153,7 @@
 
 	function selectPair(first: string, second: string) {
 		const query = new SvelteURLSearchParams();
-		if (first && first !== self.username) query.set('first', first);
+		if (first && first !== self?.username) query.set('first', first);
 		if (second) query.set('member', second);
 		if (data.viewedMember) query.set('viewing', data.viewedMember.username);
 		if (excludeDownhills) query.set('exclude_downhills', 'true');
@@ -202,6 +195,9 @@
 					disabled={directoryLoading || directoryError}
 					class="field w-full"
 				>
+					{#if !firstListed}
+						<option value="" disabled>{m.comparison_first_rider()}</option>
+					{/if}
 					{#each members as rider (rider.id)}
 						<option value={rider.username} disabled={rider.id === listed?.id}
 							>{riderName(rider)}</option

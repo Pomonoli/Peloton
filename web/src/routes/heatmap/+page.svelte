@@ -65,24 +65,16 @@
 
 	const filter = new ActivityFilter(page.url.searchParams);
 	const allRidersKey = '*';
-	let riders = $state.raw<MemberView[]>([]);
-	let rider = $derived(pageData.member?.username ?? '');
+	let riders = $state.raw<MemberView[] | null>(null);
+	const self = $derived(riders?.find((member) => member.id === pageData.user?.id) ?? null);
+	let rider = $derived(pageData.member?.username ?? (riders && !self ? allRidersKey : ''));
 	const allRiders = $derived(rider === allRidersKey);
-	const self = $derived(
-		pageData.user
-			? {
-					id: pageData.user.id,
-					username: pageData.user.username,
-					display_name: pageData.user.displayName
-				}
-			: null
-	);
 	const currentRider = $derived(
-		riders.find((member) => member.username === rider) ??
+		riders?.find((member) => member.username === rider) ??
 			(pageData.member?.username === rider ? pageData.member : null)
 	);
 	const options = $derived(
-		riders.filter((member) => member.id !== self?.id && member.id !== pageData.member?.id)
+		(riders ?? []).filter((member) => member.id !== self?.id && member.id !== pageData.member?.id)
 	);
 	let overview = $state.raw<{ url: string; result: Heatmap } | null>(null);
 	let data = $state.raw<Heatmap | null>(null);
@@ -857,9 +849,11 @@
 							bind:value={rider}
 							class="min-h-10 rounded border border-zinc-700 bg-panel px-2"
 						>
-							<option value=""
-								>{self?.display_name || self?.username || m.heatmap_my_rides()}</option
-							>
+							{#if self || !riders}
+								<option value=""
+									>{self?.display_name || self?.username || m.heatmap_my_rides()}</option
+								>
+							{/if}
 							<option value={allRidersKey}>{m.routes_all_riders()}</option>
 							{#if pageData.member}
 								<option value={pageData.member.username}

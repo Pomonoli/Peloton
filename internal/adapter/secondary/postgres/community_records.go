@@ -53,7 +53,7 @@ func (r *BestEffortRepo) ListCommunityRecords(ctx context.Context, bucket *domai
 				rank() OVER (category ORDER BY score) AS rank,
 				row_number() OVER (category ORDER BY score, ts, user_id, p.id) AS place,
 				count(*) OVER category AS members
-			FROM personal p JOIN users u ON u.id = p.user_id AND u.status <> 'deleted'
+			FROM personal p JOIN users u ON u.id = p.user_id AND u.status <> 'deleted' AND `+cyclingRiderSQL+`
 			WINDOW category AS (PARTITION BY activity_type, metric, window_kind, window_value)
 		)
 		SELECT activity_type, metric, window_kind, window_value, rank, members,

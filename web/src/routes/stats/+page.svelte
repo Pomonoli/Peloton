@@ -320,13 +320,9 @@
 	{/if}
 
 	{#if data.user}
-		{@const rider = data.member ?? {
-			id: data.user.id,
-			username: data.user.username,
-			display_name: data.user.displayName
-		}}
-		{#key rider.id}
-			<SpeedDistance {rider} query={scatterQuery(page.url.search, selectedYear)} />
+		{@const riderID = data.member?.id ?? data.user.id}
+		{#key riderID}
+			<SpeedDistance {riderID} query={scatterQuery(page.url.search, selectedYear)} />
 		{/key}
 	{/if}
 </div>

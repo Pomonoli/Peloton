@@ -38,6 +38,7 @@ try {
 	let territoryOwner = members[1];
 	const errors = [];
 	let cold = true;
+	let systemSession = false;
 	let stall = false;
 	let regionalFixture = false;
 	page.on('pageerror', (error) => errors.push(error.message));
@@ -53,7 +54,17 @@ try {
 			const all = url.searchParams.get('riders') === 'all';
 			const viewport = url.searchParams.has('level');
 			const from = url.searchParams.get('from');
-			const count = all ? 3 : member === 'mira' ? (from ? 24 : 25) : member === 'sam' ? 2 : 1;
+			const count = all
+				? 3
+				: member === 'mira'
+					? from
+						? 24
+						: 25
+					: member === 'sam'
+						? 2
+						: systemSession
+							? 0
+							: 1;
 			const status = (cold && member === 'mira') || stall ? 202 : 200;
 			calls.push({ member, viewport, from, query: url.search, status });
 			if (status === 202) {
@@ -246,7 +257,12 @@ try {
 		}
 		if (path.endsWith('/GetCurrentUser')) {
 			return route.fulfill({
-				json: { user: { id: 'ada', username: 'ada', displayName: 'Ada', emailVerified: true } }
+				json: {
+					user: systemSession
+						? { id: 'admin', username: 'admin', displayName: 'System Admin', emailVerified: true }
+						: { id: 'ada', username: 'ada', displayName: 'Ada', emailVerified: true },
+					permissions: ['admin']
+				}
 			});
 		}
 		if (path === '/cairn.v1.GearService/ListGear') return route.fulfill({ json: { gear: [] } });
@@ -561,6 +577,13 @@ try {
 	const stopped = calls.length;
 	await delay(1000);
 	assert.equal(calls.length, stopped, 'stalled preparation should stop polling');
+	stall = false;
+	systemSession = true;
+	await page.goto(origin + '/heatmap');
+	await tracks(3).waitFor();
+	assert.equal(await riderFilter.inputValue(), '*');
+	assert.equal(await riderFilter.locator('option[value=""]').count(), 0);
+	assert.equal(await riderFilter.locator('option[value="admin"]').count(), 0);
 	assert.deepEqual(errors, []);
 	console.log('Member heatmap and Territory browser regression passed');
 } finally {

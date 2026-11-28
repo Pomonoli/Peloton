@@ -2,6 +2,7 @@ package rest
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -64,19 +65,27 @@ func (h *DashboardHandlers) heatmapMembers(w http.ResponseWriter, r *http.Reques
 		}
 		return ctx, viewer, members, true
 	}
-	member := viewer
-	if key := r.URL.Query().Get("member"); key != "" {
-		rider, err := h.Auth.Members.Get(ctx, viewer, key)
-		if err != nil {
-			writeActionError(w, err, "Unable to load the member")
-			return ctx, viewer, nil, false
-		}
-		member = rider.ID
-		return ctx, viewer, []domain.CommunityMember{{
-			UserID: member, Username: rider.Username, DisplayName: rider.DisplayName,
-		}}, true
+	member, ok := h.heatmapMember(w, r, ctx, viewer)
+	if !ok || member.UserID == (domain.UserID{}) {
+		return ctx, viewer, nil, ok
 	}
-	return ctx, viewer, []domain.CommunityMember{{UserID: member}}, true
+	return ctx, viewer, []domain.CommunityMember{member}, true
+}
+
+func (h *DashboardHandlers) heatmapMember(w http.ResponseWriter, r *http.Request, ctx context.Context, viewer domain.UserID) (domain.CommunityMember, bool) {
+	key := r.URL.Query().Get("member")
+	if key == "" {
+		key = viewer.String()
+	}
+	rider, err := h.Auth.Members.Get(ctx, viewer, key)
+	if err != nil {
+		if r.URL.Query().Get("member") == "" && errors.Is(err, domain.ErrNotFound) {
+			return domain.CommunityMember{}, true
+		}
+		writeActionError(w, err, "Unable to load the member")
+		return domain.CommunityMember{}, false
+	}
+	return domain.CommunityMember{UserID: rider.ID, Username: rider.Username, DisplayName: rider.DisplayName}, true
 }
 
 func heatmapMemberIDs(members []domain.CommunityMember) []domain.UserID {

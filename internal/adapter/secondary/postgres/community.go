@@ -12,6 +12,10 @@ import (
 )
 
 // Keep directory totals, the recent ride link and the profile history on the same visibility rule.
+// Username is citext. Keep the test independent of account roles and status.
+const cyclingRiderSQL = "u.username <> '" + domain.SystemAdminUsername + "'"
+const cyclingActivitySQL = "EXISTS (SELECT 1 FROM users u WHERE u.id = a.user_id AND " + cyclingRiderSQL + ")"
+
 const sharedActivitySQL = "NOT a.hidden_by_admin AND NOT a.provider_restricted"
 const communityActivitySQL = "a.deleted_at IS NULL AND ((" + sharedActivitySQL + ") OR a.user_id = $1)"
 
@@ -31,7 +35,7 @@ func (r *ActivityRepo) ListCommunityMembers(ctx context.Context, viewer domain.U
 			FROM activities a WHERE a.user_id = u.id AND a.type = $2 AND `+communityActivitySQL+`
 			ORDER BY a.start_time DESC, a.id DESC LIMIT 1
 		) ride ON true
-		WHERE u.status <> 'deleted'
+		WHERE u.status <> 'deleted' AND `+cyclingRiderSQL+`
 		ORDER BY lower(COALESCE(NULLIF(u.display_name, ''), u.username::text)), u.username`,
 		viewer.UUID(), string(domain.ActivityTypeRide))
 	if err != nil {

@@ -2,6 +2,8 @@
 
 Peloton is invite-only. **Social → Riders** opens member profiles and the shared views of their cycling data. **Social → Head-to-Head** compares members' records and segment efforts. Members can read available historical rides and derived statistics without changing sharing settings. Share links also require a signed-in member.
 
+The dedicated system account with username `admin` is excluded from rider directories, member profiles, rider selections and community results. Its rides remain in the database and accessible to the owner through personal activity management. The account can still sign in and appears in Admin → Users. Other accounts with administrative permissions participate as riders under the same visibility rules as any member.
+
 Provider-restricted rides and rides hidden by an administrator are excluded from other members' reads and community rankings. Soft-deleted rides are excluded. A segment definition retains its own scope. Geographic privacy zones mask locations for other members, including in rider history. When a history page has activities, the server loads the profile owner's zones once for that page. Shared photos use re-encoded variants. Activity edits, original source files, and source management require ownership.
 
 ## Existing databases

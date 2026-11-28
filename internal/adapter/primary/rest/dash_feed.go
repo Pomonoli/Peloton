@@ -243,7 +243,12 @@ func (h *DashboardHandlers) feed(w http.ResponseWriter, r *http.Request) {
 //	  → { matched, with_track, truncated, facets:{...},
 //	      geojson: FeatureCollection<LineString>{properties:{id,type,discipline}} }
 func (h *DashboardHandlers) heatmap(w http.ResponseWriter, r *http.Request) {
-	ctx, userID, ok := h.Auth.requireMember(w, r)
+	viewer, ok := h.Auth.requireUser(w, r)
+	if !ok {
+		return
+	}
+	ctx := port.WithCommunityViewer(r.Context(), viewer)
+	member, ok := h.heatmapMember(w, r, ctx, viewer)
 	if !ok {
 		return
 	}
@@ -252,11 +257,16 @@ func (h *DashboardHandlers) heatmap(w http.ResponseWriter, r *http.Request) {
 	if q.Get("res") == string(domain.StreamResolution5s) {
 		res = domain.StreamResolution5s
 	}
-	hm, err := h.Stats.Heatmap(ctx, userID, dashActivityFilter(q), res)
-	if err != nil {
-		h.Log.Error("heatmap failed", "error", err)
-		writeActionError(w, err, "tracks failed")
-		return
+	var hm dashboard.HeatmapResult
+	if member.UserID != (domain.UserID{}) {
+		var err error
+		read := port.WithActivityReadViewer(ctx, viewer == member.UserID)
+		hm, err = h.Stats.Heatmap(read, member.UserID, dashActivityFilter(q), res)
+		if err != nil {
+			h.Log.Error("heatmap failed", "error", err)
+			writeActionError(w, err, "tracks failed")
+			return
+		}
 	}
 	features := make([]map[string]any, 0, len(hm.Tracks))
 	for _, t := range hm.Tracks {

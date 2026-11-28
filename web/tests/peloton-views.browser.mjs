@@ -363,6 +363,7 @@ try {
 				'/api/members/mira': mira,
 				'/api/riders': {
 					members: [
+						{ ...mira, id: 'ada', username: 'ada', display_name: displayName },
 						mira,
 						{
 							...mira,
@@ -370,8 +371,7 @@ try {
 							username: 'alex',
 							display_name: longRiderName,
 							cycling_distance_m: largeTotals.distance_m
-						},
-						{ ...mira, id: 'admin', username: 'admin', display_name: 'Dedicated Admin' }
+						}
 					]
 				},
 				'/api/overview': {

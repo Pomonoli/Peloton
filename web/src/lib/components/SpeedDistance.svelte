@@ -12,7 +12,7 @@
 		type SpeedDistancePoint
 	} from '#lib/speed-distance.js';
 
-	let { rider, query }: { rider: MemberView; query: string } = $props();
+	let { riderID, query }: { riderID: string; query: string } = $props();
 
 	type RideSeries = { member: MemberView; points: SpeedDistancePoint[] };
 	type Series = RideSeries & { color: string };
@@ -29,9 +29,14 @@
 	let width = $state(0);
 	let active = $state.raw<Selection>();
 	let lastTap = $state<string>();
-	const choices = $derived([rider, ...directory.filter((item) => item.id !== rider.id)]);
+	const eligibleRider = $derived(directory.find((item) => item.id === riderID));
+	const choices = $derived(
+		eligibleRider ? [eligibleRider, ...directory.filter((item) => item.id !== riderID)] : directory
+	);
 	const colorOrder = $derived(choices.map((item) => item.id).sort());
-	const requestMembers = $derived(selected.length ? selected : [rider]);
+	const requestMembers = $derived(
+		selected.length ? selected : eligibleRider ? [eligibleRider] : []
+	);
 	const selectedIDs = $derived(requestMembers.map((member) => member.id));
 	const legend = $derived(choices.filter((item) => selectedIDs.includes(item.id)));
 	const series = $derived(

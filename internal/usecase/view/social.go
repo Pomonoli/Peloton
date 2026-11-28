@@ -37,7 +37,10 @@ func (f *ActivityShares) Projected(ctx context.Context, id domain.ActivityID, vi
 	if !ok {
 		return domain.ProjectedActivity{}, domain.User{}, false, ErrForbidden
 	}
-	owner, _ := f.users.GetUser(ctx, a.UserID)
+	owner, err := f.users.GetUser(ctx, a.UserID)
+	if hasLink && (err != nil || !owner.IsCyclingRider()) {
+		return domain.ProjectedActivity{}, domain.User{}, false, domain.ErrNotFound
+	}
 	return domain.ProjectActivity(a, domain.ActivityCategories(), vw.Zones), owner, vw.IsOwner, nil
 }
 
@@ -91,7 +94,7 @@ func (p *Profiles) GetPage(ctx context.Context, username string, viewer *domain.
 		return ProfileView{}, ErrForbidden
 	}
 	u, err := p.users.GetUserByUsername(ctx, strings.ToLower(strings.TrimSpace(username)))
-	if err != nil {
+	if err != nil || !u.IsCyclingRider() {
 		return ProfileView{}, domain.ErrNotFound
 	}
 	v := ProfileView{User: u, IsOwner: *viewer == u.ID}

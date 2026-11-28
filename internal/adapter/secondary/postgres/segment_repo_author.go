@@ -141,15 +141,21 @@ func (r *SegmentRepo) ListSegmentEffortsFiltered(ctx context.Context, segmentID 
 	if q.FastestFirst || q.BestPerUser {
 		order = fastestOrder
 	}
-	columns := segmentEffortReadColumns + ", COALESCE(NULLIF(u.display_name, ''), u.username::text) AS display_name, COALESCE(u.avatar_url, '') AS avatar_url"
+	columns, ranking := segmentEffortRankedColumns, segmentEffortRankSQL
+	if q.BestPerUser {
+		// The community leaderboard assigns ranks after selecting one effort per rider.
+		columns, ranking = segmentEffortReadColumns, ""
+	}
+	columns += ", COALESCE(NULLIF(u.display_name, ''), u.username::text) AS display_name, COALESCE(u.avatar_url, '') AS avatar_url"
 	from := ` FROM segment_efforts e
 		   JOIN activities a ON a.id = e.activity_id
 		   JOIN segments s ON s.id = e.segment_id
-		   JOIN users u ON u.id = e.user_id
+		   JOIN users u ON u.id = e.user_id ` + ranking + `
 		  WHERE e.segment_id = $1
 		    AND a.deleted_at IS NULL AND ` + catalogEffortSQL + `
 		    AND NOT a.provider_restricted
 		    AND (a.hidden_by_admin = false OR (s.source <> 'strava_catalog' AND e.user_id = $2))
+		    AND ` + cyclingRiderSQL + `
 		    AND ($3::uuid IS NULL OR e.user_id = $3)
 		    AND ($4::timestamptz IS NULL OR e.start_time >= $4)
 		    AND ($5::timestamptz IS NULL OR e.start_time < $5)` + communityReadSQL(ctx, "a.")
@@ -240,7 +246,7 @@ func (r *SegmentRepo) ListCatalogSegments(ctx context.Context, q domain.CatalogS
 	}, "scan catalog segment", "iterate catalog segments")
 }
 
-const catalogVisibleActivity = "a.deleted_at IS NULL AND NOT a.hidden_by_admin AND NOT a.provider_restricted"
+const catalogVisibleActivity = "a.deleted_at IS NULL AND " + segmentInstanceActivitySQL
 
 const catalogDefinitionSQL = `
 		WITH definitions AS MATERIALIZED (

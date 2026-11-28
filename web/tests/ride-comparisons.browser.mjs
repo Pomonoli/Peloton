@@ -37,6 +37,7 @@ try {
 		});
 		const errors = [];
 		const scatterRequests = [];
+		let systemSession = false;
 		page.on('pageerror', (err) => errors.push(err.message));
 		await page.route('**/*', async (route) => {
 			const url = new URL(route.request().url());
@@ -48,7 +49,10 @@ try {
 			if (url.origin !== origin) return route.abort();
 			const fixtures = {
 				'/cairn.v1.AuthService/GetCurrentUser': {
-					user: { id: ada.id, username: ada.username, displayName: 'Ada' }
+					user: systemSession
+						? { id: 'admin', username: 'admin', displayName: 'System Admin' }
+						: { id: ada.id, username: ada.username, displayName: 'Ada' },
+					permissions: ['admin']
 				},
 				'/api/riders': { members: [ada, mira] },
 				'/api/members/mira': mira,
@@ -178,6 +182,25 @@ try {
 		await page.getByRole('link', { name: 'Open second share' }).press('Enter');
 		await page.getByRole('heading', { name: b.title }).waitFor();
 		assert.equal(await page.getByRole('heading', { name: a.title }).count(), 0);
+		if (!mobile) {
+			systemSession = true;
+			scatterRequests.length = 0;
+			await page.goto(origin + '/stats');
+			await chart
+				.getByText('Compare riders', { exact: false })
+				.filter({ hasText: /\(0\)/ })
+				.click();
+			const comparison = chart.getByRole('checkbox', { name: 'Mira' });
+			await comparison.waitFor();
+			assert.equal(await chart.getByRole('checkbox', { name: 'System Admin' }).count(), 0);
+			assert.equal(scatterRequests.length, 0);
+			await comparison.check();
+			await bPoint.waitFor();
+			assert.deepEqual(
+				scatterRequests.map((request) => request.get('member')),
+				['mira']
+			);
+		}
 		assert.deepEqual(errors, []);
 		await page.close();
 	}
