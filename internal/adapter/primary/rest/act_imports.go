@@ -1,9 +1,7 @@
 package rest
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 
@@ -12,9 +10,6 @@ import (
 	"github.com/opencairn-org/cairn-core/internal/usecase/activity"
 	"github.com/opencairn-org/cairn-core/internal/usecase/pipeline"
 )
-
-// actMaxBodyBytes caps an upload body: the file plus slack for multipart framing.
-const actMaxBodyBytes = port.MaxUploadBytes + 1<<20
 
 // ImportHandlers create activities from user input. Both feed the worker
 // ingest path, so the result dedups, re-merges and edits like any import.
@@ -53,40 +48,20 @@ func (h *ImportHandlers) writeQuotaReached(w http.ResponseWriter, err error) boo
 	return true
 }
 
-// readFile reads the multipart "file" field or writes a 400.
-func (h *ImportHandlers) readFile(w http.ResponseWriter, r *http.Request) ([]byte, string, bool) {
-	r.Body = http.MaxBytesReader(w, r.Body, actMaxBodyBytes)
-	if err := r.ParseMultipartForm(port.MaxUploadBytes); err != nil { //nolint:gosec // G120: body capped by MaxBytesReader above
-		http.Error(w, "bad multipart form: "+err.Error(), http.StatusBadRequest)
-		return nil, "", false
-	}
-	file, header, err := r.FormFile("file")
-	if err != nil {
-		http.Error(w, "missing file field", http.StatusBadRequest)
-		return nil, "", false
-	}
-	defer func() { _ = file.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(file, port.MaxUploadBytes))
-	if err != nil {
-		http.Error(w, "read file: "+err.Error(), http.StatusBadRequest)
-		return nil, "", false
-	}
-	return raw, header.Filename, true
-}
-
 func (h *ImportHandlers) upload(w http.ResponseWriter, r *http.Request) {
 	me, ok := h.Auth.requireUser(w, r)
 	if !ok {
 		return
 	}
-	raw, filename, ok := h.readFile(w, r)
+	raw, filename, ok := readMultipartUpload(w, r, port.MaxUploadBytes)
 	if !ok {
 		return
 	}
 	out, err := h.Imports.IngestUpload(r.Context(), port.UploadInput{UserID: me, Filename: filename, Raw: raw})
 	if err != nil {
 		if !h.writeQuotaReached(w, err) {
-			writeActionError(w, err, "ingest failed: "+err.Error())
+			h.Log.Warn("activity ingest failed", "user_id", me, "error", err)
+			writeActionError(w, err, "ingest failed")
 		}
 		return
 	}
@@ -144,7 +119,7 @@ func (h *ImportHandlers) manual(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body actManualBody
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
+	if err := decodeJSONBody(r, &body); err != nil {
 		http.Error(w, "bad json: "+err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -160,7 +135,8 @@ func (h *ImportHandlers) manual(w http.ResponseWriter, r *http.Request) {
 	out, err := h.Imports.Manual(r.Context(), body.input(me), gearID)
 	if err != nil {
 		if !h.writeQuotaReached(w, err) {
-			writeActionError(w, err, "ingest failed: "+err.Error())
+			h.Log.Warn("activity ingest failed", "user_id", me, "error", err)
+			writeActionError(w, err, "ingest failed")
 		}
 		return
 	}
@@ -185,7 +161,7 @@ func (h *ImportHandlers) sourceFrom(w http.ResponseWriter, r *http.Request) {
 		DonorID string   `json:"donor_id"`
 		Groups  []string `json:"groups"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
+	if err := decodeJSONBody(r, &body); err != nil {
 		http.Error(w, "bad json: "+err.Error(), http.StatusBadRequest)
 		return
 	}

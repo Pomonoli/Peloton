@@ -214,7 +214,8 @@ func (h *ActivitySourceHandlers) download(w http.ResponseWriter, r *http.Request
 		ext = src.RawBlobID[i:]
 	}
 	w.Header().Set("Content-Type", ct)
-	w.Header().Set("Content-Disposition", "attachment; filename=\""+src.Provider+"-"+src.ExternalID+ext+"\"")
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Content-Disposition", downloadDisposition(src.Provider+"-"+src.ExternalID+ext))
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	_, _ = w.Write(data)
 }

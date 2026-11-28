@@ -44,7 +44,7 @@ func (h *AccountLifecycleHandlers) owned(r *http.Request) (domain.ExternalAccoun
 
 // acctUserActor stamps a self-service action with the caller and request origin.
 func acctUserActor(r *http.Request, userID domain.UserID) audit.Actor {
-	return audit.Actor{UserID: &userID, IP: hostOnly(clientIP(r)), UserAgent: truncateUA(r.UserAgent())}
+	return audit.Actor{UserID: &userID, IP: ClientIP(r), UserAgent: truncateUA(r.UserAgent())}
 }
 
 func (h *AccountLifecycleHandlers) remove(w http.ResponseWriter, r *http.Request) {

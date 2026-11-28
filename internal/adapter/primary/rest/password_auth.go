@@ -60,7 +60,7 @@ func (h *PasswordAuthHandlers) signIn(w http.ResponseWriter, r *http.Request) {
 		acctRedirectLoginError(w, r, "missing_credentials")
 		return
 	}
-	user, err := h.Login.Login(r.Context(), identifier, password, hostOnly(clientIP(r)))
+	user, err := h.Login.Login(r.Context(), identifier, password, ClientIP(r))
 	if err != nil {
 		acctRedirectLoginError(w, r, h.loginErrorCode(err))
 		return

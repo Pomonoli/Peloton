@@ -203,7 +203,7 @@ func (m *PerformanceMaps) Track(ctx context.Context, viewer domain.UserID, id do
 		return nil, err
 	}
 	if source.ActivityID != id || source.Status == domain.SourceStatusDetached || source.Provider == "derived" ||
-		(domain.ProviderDataRestricted(source.Provider) && !(access.IsOwner && activity.ProviderRestricted)) {
+		(domain.ProviderDataRestricted(source.Provider) && (!access.IsOwner || !activity.ProviderRestricted)) {
 		return nil, domain.ErrNotFound
 	}
 	samples, err := m.repo.HeatmapSamples(ctx, source.ID, true)

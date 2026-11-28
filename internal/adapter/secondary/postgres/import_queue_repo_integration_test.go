@@ -226,3 +226,42 @@ func TestImportQueueRepo_Requeue(t *testing.T) {
 		t.Fatalf("running after requeue: %+v, want untouched in_progress", got)
 	}
 }
+
+func TestImportQueueRepoConcurrentClaimsShareCapacity(t *testing.T) {
+	ctx, repo, acct := queueFixture(t)
+	when := time.Now()
+	enqueueActivities(t, ctx, repo, acct, []string{"a", "b", "c", "d", "e", "f"},
+		[]time.Time{when, when, when, when, when, when})
+
+	ready := make(chan struct{})
+	type claim struct {
+		items []domain.ImportQueueItem
+		err   error
+	}
+	claims := make(chan claim, 3)
+	for range cap(claims) {
+		go func() {
+			<-ready
+			items, err := repo.ClaimPending(ctx, acct.ID, 2)
+			claims <- claim{items, err}
+		}()
+	}
+	close(ready)
+	var claimed []domain.ImportQueueItem
+	for range cap(claims) {
+		result := <-claims
+		if result.err != nil {
+			t.Fatal(result.err)
+		}
+		claimed = append(claimed, result.items...)
+	}
+	if len(claimed) != 2 || claimed[0].ID == claimed[1].ID {
+		t.Fatalf("want two distinct claims across processors, got %v", claimed)
+	}
+	if err := repo.MarkDone(ctx, claimed[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if next, err := repo.ClaimPending(ctx, acct.ID, 2); err != nil || len(next) != 1 {
+		t.Fatalf("want one replacement claim, got %v, %v", next, err)
+	}
+}

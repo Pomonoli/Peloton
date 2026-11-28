@@ -9,11 +9,11 @@ import (
 )
 
 var (
-	ErrGarminUnauthorized = errors.New("Garmin rejected the credentials")
+	ErrGarminUnauthorized = errors.New("garmin rejected the credentials")
 	ErrGarminIgnored      = errors.New("this Garmin source was removed by the user")
-	ErrGarminNoFile       = errors.New("Garmin has no supported original activity file")
+	ErrGarminNoFile       = errors.New("garmin has no supported original activity file")
 	ErrGarminAccount      = errors.New("a different Garmin account is already connected")
-	ErrGarminInvalidRide  = errors.New("Garmin ride is missing valid activity data")
+	ErrGarminInvalidRide  = errors.New("garmin ride is missing valid activity data")
 )
 
 type GarminRateLimit struct{ RetryAfter time.Duration }

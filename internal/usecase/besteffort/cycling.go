@@ -31,8 +31,8 @@ func (uc *ComputeBestEffortsForSource) computeCycling(
 		for i, w := range windows {
 			var effort domain.BestEffort
 			var ok bool
-			switch {
-			case w.Metric == domain.BestEffortMetricSpeed || w.Metric == domain.BestEffortMetricPace:
+			switch w.Metric {
+			case domain.BestEffortMetricSpeed, domain.BestEffortMetricPace:
 				effort, ok = uc.cyclingMotionEffort(act, src, section[0].Timestamp, points, w, now, nil)
 			}
 			if ok && betterCyclingEffort(effort, best[i]) {

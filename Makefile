@@ -172,8 +172,16 @@ test-db-up: ## start a throwaway TimescaleDB+PostGIS for the integration suite a
 	test -n "$(CONTAINER)" || { echo "need podman or docker"; exit 1; }
 	$(CONTAINER) run -d --rm --name cairn-test-db -e POSTGRES_USER=cairn -e POSTGRES_PASSWORD=cairn -e POSTGRES_DB=cairn \
 		-p 127.0.0.1:$(TEST_DB_PORT):5432 $(TEST_DB_IMAGE) >/dev/null
-	for _ in $$(seq 60); do $(CONTAINER) exec cairn-test-db pg_isready -q -h 127.0.0.1 -U cairn -d cairn && break; sleep 2; done
-	echo "export CAIRN_TEST_DATABASE_URL='$(TEST_DB_URL)'"
+	for _ in $$(seq 60); do
+		if $(CONTAINER) exec cairn-test-db pg_isready -q -h 127.0.0.1 -U cairn -d cairn; then
+			echo "export CAIRN_TEST_DATABASE_URL='$(TEST_DB_URL)'"
+			exit 0
+		fi
+		sleep 2
+	done
+	$(CONTAINER) logs cairn-test-db >&2 || true
+	echo "Test database did not become ready" >&2
+	exit 1
 
 test-db-down: ## stop the test database
 	$(CONTAINER) rm -f cairn-test-db >/dev/null
@@ -231,10 +239,21 @@ proto-format: ## buf format in place
 proto-check: proto ## regenerate and fail if the committed Go stubs drifted
 	git diff --exit-code -- gen/proto
 
-# The proto contract is the public API (workers build against it); gorelease does not apply to a binary.
-proto-breaking: ## buf breaking against the previous release tag (needs tags: fetch-depth 0 in CI)
-	base=$$(git describe --tags --abbrev=0 --match 'v*')
-	$(BUF) breaking api/proto --against ".git#tag=$$base,subdir=api/proto"
+# The proto contract is the public API (workers build against it).
+proto-breaking: ## buf breaking against the last release or the pre-release baseline
+	base=$$(git describe --first-parent --tags --abbrev=0 --match 'v*' --exclude "$$(git describe --tags --exact-match --match 'v*' 2>/dev/null || true)" 2>/dev/null || true)
+	if [ -z "$$base" ]; then
+		base="$${PROTO_BASE:-}"
+		if [ -z "$$base" ]; then
+			base=$$(git merge-base HEAD "origin/$(MAIN_BRANCH)" 2>/dev/null || true)
+			if [ -z "$$base" ] || [ "$$base" = "$$(git rev-parse HEAD)" ]; then
+				base=HEAD^
+			fi
+		fi
+	fi
+	ref=$$(git rev-parse --verify "$$base^{commit}")
+	echo "Checking protobuf compatibility against $$ref"
+	$(BUF) breaking api/proto --against ".git#ref=$$ref,subdir=api/proto"
 
 # ----------------------------------------------------------------------------
 # Database migrations (delegates to the cairn binary's `migrate` subcommand)

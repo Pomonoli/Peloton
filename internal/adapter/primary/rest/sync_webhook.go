@@ -34,7 +34,7 @@ func (h *WebhookHandlers) Mount(mux *http.ServeMux) {
 // limited applies the rate limit, the NATS gate and the worker-key check.
 func (h *WebhookHandlers) limited(next func(w http.ResponseWriter, r *http.Request, workerKey string)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if h.Allow != nil && !h.Allow(clientIP(r)) {
+		if h.Allow != nil && !h.Allow(ClientIP(r)) {
 			http.Error(w, "rate limited", http.StatusTooManyRequests)
 			return
 		}

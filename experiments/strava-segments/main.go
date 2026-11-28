@@ -121,7 +121,7 @@ func readActivity(filename string) ([]domain.StreamSample, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(file, port.MaxUploadBytes+1))
 	if err != nil {
 		return nil, err
@@ -134,7 +134,7 @@ func readActivity(filename string) ([]domain.StreamSample, error) {
 		return nil, err
 	}
 	if payload.GetType() != cairnv1.ActivityType_ACTIVITY_TYPE_RIDE &&
-		!(extension == ".gpx" && payload.GetProviderNativeType() == "") {
+		(extension != ".gpx" || payload.GetProviderNativeType() != "") {
 		return nil, errors.New("activity is not a cycling ride")
 	}
 	if len(stream.GetTimeS()) != int(stream.GetSampleCount()) {
@@ -164,7 +164,7 @@ func readCache(path string) (catalog, error) {
 	if err != nil {
 		return data, err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	if err := json.NewDecoder(file).Decode(&data); err != nil {
 		return data, err
 	}
@@ -189,7 +189,7 @@ func writeCache(path string, data catalog) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(file.Name())
+	defer func() { _ = os.Remove(file.Name()) }()
 	writeErr := json.NewEncoder(file).Encode(data)
 	if closeErr := file.Close(); closeErr != nil || writeErr != nil {
 		return errors.Join(writeErr, closeErr)

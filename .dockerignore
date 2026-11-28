@@ -1,8 +1,5 @@
 # Build context trimming for the Go server/worker images (context = repo root).
-# gen/ is intentionally NOT ignored — it holds the generated proto code the
-# build needs. It is NOT committed; the build pipeline runs `make proto` to
-# regenerate it into the workspace before `docker build` (see the CI workflows;
-# locally run it before `docker compose build`).
+# The build uses the committed Go protobuf stubs under gen/proto.
 
 .git
 .claude
@@ -11,6 +8,14 @@ worker-strava          # stray prebuilt binary at repo root
 *.test
 *.out
 coverage.*
+gen/openapi
+
+# Local configuration, credentials and preview state.
+.env
+.env.*
+dev.env
+.dev-preview/
+deploy/k8s/secrets.yaml
 
 # Keep web/ source in context (docker/Dockerfile.core's node stage builds
 # it), but drop the heavy/generated dirs. The dev Go images don't COPY web/

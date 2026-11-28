@@ -86,7 +86,7 @@ func (a *Auth) requireUser(w http.ResponseWriter, r *http.Request) (domain.UserI
 // actor is the audit actor for an admin acting through a request.
 func actor(r *http.Request, admin domain.User) audit.Actor {
 	a := audit.UserActor(admin)
-	a.IP = hostOnly(clientIP(r))
+	a.IP = ClientIP(r)
 	a.UserAgent = truncateUA(r.UserAgent())
 	return a
 }

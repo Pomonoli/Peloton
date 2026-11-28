@@ -14,14 +14,15 @@
 
 	let { rider, query }: { rider: MemberView; query: string } = $props();
 
-	type Series = { member: MemberView; color: string; points: SpeedDistancePoint[] };
+	type RideSeries = { member: MemberView; points: SpeedDistancePoint[] };
+	type Series = RideSeries & { color: string };
 	type Selection = { series: Series; point: SpeedDistancePoint };
 
 	let directory = $state<MemberView[]>([]);
 	let directoryError = $state(false);
 	let directoryLoading = $state(true);
-	let selected = $state<string[]>([]);
-	let series = $state.raw<Series[]>([]);
+	let selected = $state<MemberView[]>([]);
+	let loaded = $state.raw<RideSeries[]>([]);
 	let loading = $state(true);
 	let failed = $state(false);
 	let retry = $state(0);
@@ -30,8 +31,15 @@
 	let lastTap = $state<string>();
 	const choices = $derived([rider, ...directory.filter((item) => item.id !== rider.id)]);
 	const colorOrder = $derived(choices.map((item) => item.id).sort());
-	const selectedIDs = $derived(selected.length ? selected : [rider.id]);
+	const requestMembers = $derived(selected.length ? selected : [rider]);
+	const selectedIDs = $derived(requestMembers.map((member) => member.id));
 	const legend = $derived(choices.filter((item) => selectedIDs.includes(item.id)));
+	const series = $derived(
+		legend.flatMap((member) => {
+			const result = loaded.find((item) => item.member.id === member.id);
+			return result ? [{ member, points: result.points, color: color(member.id) }] : [];
+		})
+	);
 	const number = $derived(new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 2 }));
 	const tickNumber = $derived(new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 6 }));
 
@@ -55,32 +63,32 @@
 
 	$effect(() => {
 		const request = new AbortController();
-		const members = legend.map((member) => ({ member, color: color(member.id) }));
+		const members = requestMembers;
 		const attempt = retry;
 		loading = true;
 		failed = false;
 		active = undefined;
 		lastTap = undefined;
-		series = [];
+		loaded = [];
 		void (async () => {
 			const results = await Promise.allSettled(
-				members.map(async (entry) => {
+				members.map(async (member) => {
 					const params = new SvelteURLSearchParams(query);
-					params.set('member', entry.member.username);
+					params.set('member', member.username);
 					const res = await fetch(`/api/stats/speed-distance?${params}`, {
 						signal: request.signal
 					});
 					if (!res.ok) throw new Error();
 					const points: SpeedDistancePoint[] = await res.json();
 					if (!Array.isArray(points)) throw new Error();
-					return { ...entry, points };
+					return { member, points };
 				})
 			);
 			if (request.signal.aborted || attempt !== retry) return;
 			const next = results.flatMap((result) =>
 				result.status === 'fulfilled' ? [result.value] : []
 			);
-			series = next;
+			loaded = next;
 			failed = next.length < members.length;
 			loading = false;
 		})();
@@ -144,8 +152,10 @@
 		return `${number.format(point.distance_km)} km · ${number.format(point.speed_kmh)} km/h`;
 	}
 
-	function toggle(id: string, checked: boolean) {
-		selected = checked ? [...selectedIDs, id] : selectedIDs.filter((item) => item !== id);
+	function toggle(member: MemberView, checked: boolean) {
+		selected = checked
+			? [...requestMembers, member]
+			: requestMembers.filter((item) => item.id !== member.id);
 	}
 
 	function activate(event: MouseEvent, entry: Series, point: SpeedDistancePoint) {
@@ -174,7 +184,7 @@
 							type="checkbox"
 							checked={selectedIDs.includes(item.id)}
 							disabled={selectedIDs.length === 1 && selectedIDs.includes(item.id)}
-							onchange={(event) => toggle(item.id, event.currentTarget.checked)}
+							onchange={(event) => toggle(item, event.currentTarget.checked)}
 						/>
 						{label(item)}
 					</label>

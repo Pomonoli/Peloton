@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -78,7 +79,6 @@ type impQueue struct {
 	port.ImportQueueProcessor
 	port.ImportQueueAccountView
 	enqueued, requeued []domain.ImportQueueItem
-	inProgress         int
 	claimable          []domain.ImportQueueItem
 	claimedLimit       int
 }
@@ -94,7 +94,7 @@ func (f *impQueue) Requeue(_ context.Context, items []domain.ImportQueueItem) (i
 }
 
 func (f *impQueue) CountByStatus(context.Context, domain.ExternalAccountID) (map[domain.ImportItemStatus]int, error) {
-	return map[domain.ImportItemStatus]int{domain.ImportStatusInProgress: f.inProgress}, nil
+	return map[domain.ImportItemStatus]int{}, nil
 }
 
 func (f *impQueue) ClaimPending(_ context.Context, _ domain.ExternalAccountID, limit int) ([]domain.ImportQueueItem, error) {
@@ -275,22 +275,25 @@ func TestReparseOutOfDate_SkipsWithoutArchive(t *testing.T) {
 	}
 }
 
-func TestDispatchAccount_RespectsCapacity(t *testing.T) {
+func TestDispatchAccountUsesDistinctDeduplicationKeys(t *testing.T) {
 	uc, accts, _, q, bus := impFixture()
-	q.inProgress = 3
-	q.claimable = []domain.ImportQueueItem{{ID: domain.ImportQueueItemID(uuid.New()), Provider: "strava", ExternalID: "9"}}
+	started := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+	id := domain.ImportQueueItemID(uuid.New())
+	item := domain.ImportQueueItem{ID: id, Provider: "strava", ExternalID: "9", StartedAt: &started}
+	q.claimable = []domain.ImportQueueItem{item}
 	uc.DispatchAccount(context.Background(), uc.log(), accts.acct.ID)
-	if q.claimedLimit != 2 {
-		t.Errorf("claimed limit = %d, want 2", q.claimedLimit)
+	if q.claimedLimit != queueMaxInFlightPerAccount {
+		t.Errorf("claimed limit = %d, want %d", q.claimedLimit, queueMaxInFlightPerAccount)
 	}
-	want := domain.JobSubject("fetch_source", "strava", "main") + " queue:strava:" + accts.acct.ID.String() + ":9"
-	if len(bus.published) != 1 || bus.published[0] != want {
-		t.Errorf("published = %v", bus.published)
-	}
-
-	q.inProgress, q.claimedLimit = 5, 0
+	secondStart := started.Add(time.Second)
+	q.claimable[0].StartedAt = &secondStart
 	uc.DispatchAccount(context.Background(), uc.log(), accts.acct.ID)
-	if q.claimedLimit != 0 {
-		t.Error("claimed beyond capacity")
+	subject := domain.JobSubject("fetch_source", "strava", "main")
+	want := []string{
+		subject + " queue:" + id.String() + ":2026-01-01T10:00:00Z",
+		subject + " queue:" + id.String() + ":2026-01-01T10:00:01Z",
+	}
+	if !slices.Equal(bus.published, want) {
+		t.Errorf("published = %v, want %v", bus.published, want)
 	}
 }

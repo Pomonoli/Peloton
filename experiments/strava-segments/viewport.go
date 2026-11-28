@@ -37,7 +37,7 @@ func runViewport(activity, responsePath string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	data, err := io.ReadAll(io.LimitReader(file, viewportLimit+1))
 	if err != nil {
 		return err

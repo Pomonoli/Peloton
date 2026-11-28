@@ -29,10 +29,10 @@ type ImportQueueProcessor interface {
 	// rows are left alone. Returns the number of rows inserted or reset.
 	Requeue(ctx context.Context, items []domain.ImportQueueItem) (int, error)
 
-	// ClaimPending atomically marks up to limit pending items for an account
-	// as in_progress (FOR UPDATE SKIP LOCKED) and returns them. Safe to call
-	// from multiple processor instances.
-	ClaimPending(ctx context.Context, accountID domain.ExternalAccountID, limit int) ([]domain.ImportQueueItem, error)
+	// ClaimPending fills the available slots up to maxInFlight for the account.
+	// Counting in-progress rows and claiming new rows are serialized across
+	// processor instances. Returned items have a StartedAt timestamp.
+	ClaimPending(ctx context.Context, accountID domain.ExternalAccountID, maxInFlight int) ([]domain.ImportQueueItem, error)
 
 	// MarkDone / MarkFailed transition a claimed (in_progress) item.
 	MarkDone(ctx context.Context, id domain.ImportQueueItemID) error

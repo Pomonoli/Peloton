@@ -2,7 +2,6 @@ package main
 
 import (
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -52,8 +51,8 @@ func setBuildInfoMetric(version, commit string) {
 // go_* and process_* collectors).
 func metricsHandler() http.Handler { return promhttp.Handler() }
 
-// metricsMiddleware records request count + latency, labelling by a normalized
-// path so per-id routes don't explode label cardinality.
+// metricsMiddleware records request count + latency, using only registered route patterns and
+// known methods as labels.
 func metricsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/metrics" {
@@ -63,9 +62,9 @@ func metricsMiddleware(next http.Handler) http.Handler {
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 		start := time.Now()
 		next.ServeHTTP(sw, r)
-		path := normalizePath(r.URL.Path)
-		httpDuration.WithLabelValues(r.Method, path).Observe(time.Since(start).Seconds())
-		httpRequests.WithLabelValues(r.Method, path, statusClass(sw.status)).Inc()
+		method, path := requestMetricLabels(r)
+		httpDuration.WithLabelValues(method, path).Observe(time.Since(start).Seconds())
+		httpRequests.WithLabelValues(method, path, statusClass(sw.status)).Inc()
 	})
 }
 
@@ -78,7 +77,7 @@ type statusWriter struct {
 var _ http.Flusher = (*statusWriter)(nil)
 
 func (s *statusWriter) WriteHeader(code int) {
-	if !s.wroteHeader {
+	if !s.wroteHeader && (code >= 200 || code == http.StatusSwitchingProtocols) {
 		s.status = code
 		s.wroteHeader = true
 	}
@@ -107,30 +106,20 @@ func statusClass(code int) string {
 	return strconv.Itoa(code/100) + "xx"
 }
 
-var (
-	uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
-	numRe  = regexp.MustCompile(`^[0-9]+$`)
-)
-
-// normalizePath collapses dynamic path segments (uuids, numbers) to :id so the
-// metric's path label has bounded cardinality.
-func normalizePath(p string) string {
-	if p == "" {
-		return "/"
+func requestMetricLabels(r *http.Request) (method, path string) {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch,
+		http.MethodDelete, http.MethodConnect, http.MethodOptions, http.MethodTrace:
+		method = r.Method
+	default:
+		method = "other"
 	}
-	segs := strings.Split(p, "/")
-	for i, s := range segs {
-		if uuidRe.MatchString(s) || numRe.MatchString(s) {
-			segs[i] = ":id"
-		}
+	path = r.Pattern
+	if _, suffix, ok := strings.Cut(path, " "); ok {
+		path = suffix
 	}
-	// Signed content tokens are unique per URL; collapse them.
-	if len(segs) > 2 && segs[1] == "content" {
-		segs[2] = ":token"
+	if path == "" {
+		path = "unmatched"
 	}
-	out := strings.Join(segs, "/")
-	if len(out) > 100 { // defensive cap
-		out = out[:100]
-	}
-	return out
+	return method, path
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -55,20 +56,21 @@ func (m *TxManager) InTx(ctx context.Context, fn func(ctx context.Context) error
 		return fmt.Errorf("begin tx: %w", beginErr)
 	}
 
-	// Best-effort rollback on panic. pgx's Rollback is a no-op after
-	// successful Commit, so it's safe to call unconditionally in defer.
 	defer func() {
-		if p := recover(); p != nil {
-			_ = tx.Rollback(context.Background())
+		p := recover()
+		if p == nil && err == nil {
+			return
+		}
+		// Release the connection even if the caller is cancelled. Bound the
+		// cleanup in case the database stops responding during rollback.
+		rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		rollbackErr := tx.Rollback(rollbackCtx)
+		if p != nil {
 			panic(p)
 		}
-		if err != nil {
-			// Use a background context for rollback so a cancelled ctx
-			// doesn't prevent the rollback from being sent.
-			if rbErr := tx.Rollback(context.Background()); rbErr != nil &&
-				!errors.Is(rbErr, pgx.ErrTxClosed) {
-				err = fmt.Errorf("%w (rollback: %w)", err, rbErr)
-			}
+		if rollbackErr != nil && !errors.Is(rollbackErr, pgx.ErrTxClosed) {
+			err = fmt.Errorf("%w (rollback: %w)", err, rollbackErr)
 		}
 	}()
 

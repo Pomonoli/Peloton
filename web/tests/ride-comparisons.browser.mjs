@@ -52,6 +52,14 @@ try {
 				},
 				'/api/riders': { members: [ada, mira] },
 				'/api/members/mira': mira,
+				'/api/shared/first': {
+					activity: { ...a, type: 'ride', start_time: date, elapsed_duration_s: 3600 },
+					owner: ada
+				},
+				'/api/shared/second': {
+					activity: { ...b, type: 'ride', start_time: date, elapsed_duration_s: 1800 },
+					owner: mira
+				},
 				'/api/stats': {
 					totals,
 					sport_totals: [],
@@ -115,6 +123,12 @@ try {
 		);
 
 		await chart.getByText('Compare riders', { exact: false }).filter({ hasText: /\(1\)/ }).click();
+		await chart.getByRole('checkbox', { name: 'Mira' }).waitFor();
+		assert.equal(
+			scatterRequests.length,
+			1,
+			'loading the directory must not refetch the initial series'
+		);
 		await chart.getByRole('checkbox', { name: 'Mira' }).check();
 		const bPoint = chart.getByRole('link', { name: /Mira.*Morning ride/ });
 		await bPoint.waitFor();
@@ -153,6 +167,17 @@ try {
 
 		await panel.getByLabel('From date').fill('2026-07-01');
 		await panel.getByText('No encounters were detected in this date range.').waitFor();
+		await page.goto(origin + '/shared/first');
+		await page.getByRole('heading', { name: a.title }).waitFor();
+		await page.evaluate(() => {
+			const link = document.createElement('a');
+			link.href = '/shared/second';
+			link.textContent = 'Open second share';
+			document.body.append(link);
+		});
+		await page.getByRole('link', { name: 'Open second share' }).press('Enter');
+		await page.getByRole('heading', { name: b.title }).waitFor();
+		assert.equal(await page.getByRole('heading', { name: a.title }).count(), 0);
 		assert.deepEqual(errors, []);
 		await page.close();
 	}

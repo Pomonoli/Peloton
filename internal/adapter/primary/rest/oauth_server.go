@@ -64,7 +64,7 @@ func (h *OAuthServerHandlers) Mount(mux *http.ServeMux) {
 
 func (h *OAuthServerHandlers) limited(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if h.DeviceLimit != nil && !h.DeviceLimit(clientIP(r)) {
+		if h.DeviceLimit != nil && !h.DeviceLimit(ClientIP(r)) {
 			w.Header().Set("Retry-After", "10")
 			http.Error(w, "rate limited", http.StatusTooManyRequests)
 			return

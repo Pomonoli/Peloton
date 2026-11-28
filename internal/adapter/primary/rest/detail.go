@@ -263,7 +263,8 @@ func (h *DetailHandlers) exportFile(format string) http.HandlerFunc {
 // detailWriteFile writes an export as an attachment download.
 func detailWriteFile(w http.ResponseWriter, file activityexport.ExportFile) {
 	w.Header().Set("Content-Type", file.ContentType)
-	w.Header().Set("Content-Disposition", "attachment; filename=\""+file.Filename+"\"")
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Content-Disposition", downloadDisposition(file.Filename))
 	w.Header().Set("Content-Length", strconv.Itoa(len(file.Data)))
 	_, _ = w.Write(file.Data) //nolint:gosec // G705: non-HTML content type served as an attachment
 }

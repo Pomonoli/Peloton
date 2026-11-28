@@ -77,9 +77,12 @@ jobs:
       # The image carries no C toolchain; the race detector needs cgo.
       - name: gcc for go test -race
         run: apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev
-      - name: Go tools (pinned in the Makefile)
-        run: make tools
-      - run: make check
+      - name: Go tools and protobuf generators (pinned in the Makefile)
+        run: make tools proto-tools
+      - name: Check
+        env:
+          PROTO_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: make check
 
   # Weekly mutation testing of the domain package (merge engine, visibility); too slow for every PR.
   mutate:

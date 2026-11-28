@@ -79,7 +79,7 @@ func fetchPage(client *http.Client, url string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		if retry := resp.Header.Get("Retry-After"); retry != "" {
 			return nil, fmt.Errorf("%s returned HTTP %d (Retry-After: %s)", url, resp.StatusCode, retry)

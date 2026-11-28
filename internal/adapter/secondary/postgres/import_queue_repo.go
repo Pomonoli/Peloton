@@ -74,7 +74,40 @@ func (r *ImportQueueRepo) insert(ctx context.Context, items []domain.ImportQueue
 	return affected, nil
 }
 
-func (r *ImportQueueRepo) ClaimPending(ctx context.Context, accountID domain.ExternalAccountID, limit int) ([]domain.ImportQueueItem, error) {
+func (r *ImportQueueRepo) ClaimPending(ctx context.Context, accountID domain.ExternalAccountID, maxInFlight int) ([]domain.ImportQueueItem, error) {
+	if maxInFlight <= 0 {
+		return nil, nil
+	}
+	var claimed []domain.ImportQueueItem
+	err := NewTxManager(r.pool).InTx(ctx, func(ctx context.Context) error {
+		tx := dbtx(ctx, r.pool)
+		// Serialize claims for this account. Count in a separate statement
+		// after acquiring the lock so it sees the previous claim's commit.
+		var id uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT id FROM external_accounts WHERE id = $1 FOR NO KEY UPDATE`, accountID.UUID()).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil // account was removed
+		}
+		if err != nil {
+			return fmt.Errorf("lock import queue account: %w", err)
+		}
+		var inFlight int
+		err = tx.QueryRow(ctx, `
+			SELECT count(*) FROM import_queue WHERE external_account_id = $1 AND status = 'in_progress'`,
+			accountID.UUID()).Scan(&inFlight)
+		if err != nil || inFlight >= maxInFlight {
+			return err
+		}
+		claimed, err = r.claimPending(ctx, accountID, maxInFlight-inFlight)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return claimed, nil
+}
+
+func (r *ImportQueueRepo) claimPending(ctx context.Context, accountID domain.ExternalAccountID, limit int) ([]domain.ImportQueueItem, error) {
 	// RETURNING alone yields heap order, not the pick order — re-sort so the
 	// caller dispatches a batch highest-priority/newest first.
 	q := `
@@ -94,7 +127,7 @@ func (r *ImportQueueRepo) ClaimPending(ctx context.Context, accountID domain.Ext
 		SELECT ` + importQueueCols + `
 		FROM claimed
 		ORDER BY priority DESC, item_time DESC NULLS LAST`
-	rows, err := r.pool.Query(ctx, q, accountID.UUID(), limit)
+	rows, err := dbtx(ctx, r.pool).Query(ctx, q, accountID.UUID(), limit)
 	if err != nil {
 		return nil, fmt.Errorf("claim pending: %w", err)
 	}
@@ -223,26 +256,25 @@ func (r *ImportQueueRepo) MoveToTop(ctx context.Context, accountID domain.Extern
 }
 
 func (r *ImportQueueRepo) RequeueStale(ctx context.Context, olderThan time.Duration, maxAttempts int) (int, int, error) {
-	// Fail exhausted items first so the requeue below can't pick them up.
-	failed, err := r.pool.Exec(ctx, `
-		UPDATE import_queue SET
-			status = 'failed', completed_at = now(), updated_at = now(),
-			last_error = 'stale: no result after '||attempts||' dispatch attempts'
-		WHERE status = 'in_progress' AND started_at < now() - make_interval(secs => $1) AND attempts >= $2`,
-		olderThan.Seconds(), maxAttempts)
+	var requeued, failed int
+	err := r.pool.QueryRow(ctx, `
+		WITH reaped AS (
+			UPDATE import_queue SET
+				status = CASE WHEN attempts >= $2 THEN 'failed' ELSE 'pending' END,
+				started_at = CASE WHEN attempts >= $2 THEN started_at ELSE NULL END,
+				completed_at = CASE WHEN attempts >= $2 THEN now() ELSE NULL END,
+				updated_at = now(),
+				last_error = CASE WHEN attempts >= $2 THEN 'stale: no result after '||attempts||' dispatch attempts'
+					ELSE 'stale: requeued after no result' END
+			WHERE status = 'in_progress' AND started_at < now() - make_interval(secs => $1)
+			RETURNING status
+		)
+		SELECT count(*) FILTER (WHERE status = 'pending'), count(*) FILTER (WHERE status = 'failed')
+		FROM reaped`, olderThan.Seconds(), maxAttempts).Scan(&requeued, &failed)
 	if err != nil {
-		return 0, 0, fmt.Errorf("fail stale: %w", err)
+		return 0, 0, fmt.Errorf("reap stale import items: %w", err)
 	}
-	requeued, err := r.pool.Exec(ctx, `
-		UPDATE import_queue SET
-			status = 'pending', started_at = NULL, updated_at = now(),
-			last_error = 'stale: requeued after no result'
-		WHERE status = 'in_progress' AND started_at < now() - make_interval(secs => $1)`,
-		olderThan.Seconds())
-	if err != nil {
-		return int(failed.RowsAffected()), 0, fmt.Errorf("requeue stale: %w", err)
-	}
-	return int(requeued.RowsAffected()), int(failed.RowsAffected()), nil
+	return requeued, failed, nil
 }
 
 func (r *ImportQueueRepo) AccountsWithPending(ctx context.Context, limit int) ([]domain.ExternalAccountID, error) {

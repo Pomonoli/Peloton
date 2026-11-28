@@ -59,6 +59,11 @@ docker run -d --name peloton --restart unless-stopped \
 
 Open `http://localhost:8080`, sign in with the bootstrap admin account and change its temporary password. The bundled dependency stack uses development credentials and unauthenticated NATS. For a shared instance, secure the dependencies, keep their ports private, put Peloton behind an HTTPS reverse proxy, and set `CAIRN_HTTP_PUBLIC_BASE_URL` to the address members use. Use `docker run --rm peloton:local config help` to list settings. Existing configuration keys retain the `CAIRN_` prefix.
 
+Behind a reverse proxy, set `CAIRN_HTTP_TRUSTED_PROXIES` to a comma-separated
+list of proxy CIDRs so request limits and audit records can use each client's
+address. Leave it empty for direct connections. Forwarding headers are only
+used for connections from the configured proxies.
+
 ### Update
 
 Back up the database and object storage, and keep the environment file and master encryption key. From the same checkout, pull and rebuild before replacing the application container.

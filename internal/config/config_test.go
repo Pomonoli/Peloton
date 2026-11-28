@@ -43,6 +43,7 @@ func setBaseEnv(t *testing.T) {
 
 func TestLoadSuccess(t *testing.T) {
 	setBaseEnv(t)
+	t.Setenv("CAIRN_HTTP_TRUSTED_PROXIES", "192.0.2.0/24,2001:db8::/32")
 	cfg, err := Load()
 	if err != nil {
 		t.Fatal(err)
@@ -55,6 +56,9 @@ func TestLoadSuccess(t *testing.T) {
 	}
 	if !slices.Equal(cfg.HTTP.CORSAllowedOrigins, []string{"https://a.example", "https://b.example"}) {
 		t.Errorf("cors = %v", cfg.HTTP.CORSAllowedOrigins)
+	}
+	if len(cfg.HTTP.TrustedProxies) != 2 || cfg.HTTP.TrustedProxies[0].String() != "192.0.2.0/24" || cfg.HTTP.TrustedProxies[1].String() != "2001:db8::/32" {
+		t.Errorf("trusted proxies = %v", cfg.HTTP.TrustedProxies)
 	}
 	if cfg.Geocoder.MinInterval != 250*time.Millisecond {
 		t.Errorf("geocoder interval = %v", cfg.Geocoder.MinInterval)

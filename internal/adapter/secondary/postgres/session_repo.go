@@ -192,11 +192,3 @@ func deref(s *string) string {
 	}
 	return *s
 }
-
-// nullIfEmpty stores "" as SQL NULL for nullable text columns.
-func nullIfEmpty(s string) any {
-	if s == "" {
-		return nil
-	}
-	return s
-}

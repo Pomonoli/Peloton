@@ -46,6 +46,7 @@ func (h *ShareHandlers) ownedActivity(w http.ResponseWriter, r *http.Request) (d
 }
 
 func (h *ShareHandlers) create(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	me, actID, ok := h.ownedActivity(w, r)
 	if !ok {
 		return
@@ -62,6 +63,7 @@ func (h *ShareHandlers) create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *ShareHandlers) list(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	me, actID, ok := h.ownedActivity(w, r)
 	if !ok {
 		return
@@ -96,6 +98,7 @@ func (h *ShareHandlers) revoke(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *ShareHandlers) read(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	me, ok := h.Auth.requireUser(w, r)
 	if !ok {
 		return

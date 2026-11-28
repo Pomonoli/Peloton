@@ -113,12 +113,8 @@ func (h *MapImageHandlers) regenerate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"regenerated": true})
 }
 
-// detailAttachmentMaxUpload caps an attachment file; the body adds headroom
-// for multipart framing and caption.
-const (
-	detailAttachmentMaxUpload = 32 << 20
-	detailAttachmentMaxBody   = detailAttachmentMaxUpload + 1<<20
-)
+// detailAttachmentMaxUpload caps the size of one attachment file.
+const detailAttachmentMaxUpload = 32 << 20
 
 // AttachmentHandlers serve activity photos.
 //
@@ -227,20 +223,8 @@ func (h *AttachmentHandlers) raw(w http.ResponseWriter, r *http.Request) {
 
 // readUpload parses the multipart body: the image bytes and sniffed type.
 func (h *AttachmentHandlers) readUpload(w http.ResponseWriter, r *http.Request) ([]byte, string, bool) {
-	r.Body = http.MaxBytesReader(w, r.Body, detailAttachmentMaxBody)
-	if err := r.ParseMultipartForm(detailAttachmentMaxUpload); err != nil { //nolint:gosec // G120: body capped by MaxBytesReader above
-		http.Error(w, "bad multipart form", http.StatusBadRequest)
-		return nil, "", false
-	}
-	file, _, err := r.FormFile("file")
-	if err != nil {
-		http.Error(w, "missing file field", http.StatusBadRequest)
-		return nil, "", false
-	}
-	defer func() { _ = file.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(file, detailAttachmentMaxUpload))
-	if err != nil {
-		http.Error(w, "read file failed", http.StatusBadRequest)
+	raw, _, ok := readMultipartUpload(w, r, detailAttachmentMaxUpload)
+	if !ok {
 		return nil, "", false
 	}
 	ct := http.DetectContentType(raw)
@@ -355,7 +339,7 @@ func (h *ContentHandlers) serveBlob(w http.ResponseWriter, r *http.Request, cl c
 	}
 	w.Header().Set("Content-Type", ct)
 	if cl.Filename != "" {
-		w.Header().Set("Content-Disposition", "attachment; filename=\""+cl.Filename+"\"")
+		w.Header().Set("Content-Disposition", downloadDisposition(cl.Filename))
 	}
 	h.cacheHeaders(w)
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))

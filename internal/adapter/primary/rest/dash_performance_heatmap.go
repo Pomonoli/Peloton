@@ -110,19 +110,15 @@ func parseHeatmapCell(raw string) (port.HeatmapCell, bool) {
 	if len(parts) != 4 {
 		return port.HeatmapCell{}, false
 	}
-	var values [4]int64
-	for i, part := range parts {
-		value, err := strconv.ParseInt(part, 10, 32)
-		if err != nil {
-			return port.HeatmapCell{}, false
-		}
-		values[i] = value
-	}
-	if values[1] < 0 || values[1] > 3 {
+	level, levelErr := strconv.ParseInt(parts[0], 10, 32)
+	axis, axisErr := strconv.ParseUint(parts[1], 10, 8)
+	along, alongErr := strconv.ParseInt(parts[2], 10, 32)
+	across, acrossErr := strconv.ParseInt(parts[3], 10, 32)
+	if levelErr != nil || axisErr != nil || alongErr != nil || acrossErr != nil || axis > 3 {
 		return port.HeatmapCell{}, false
 	}
-	cell := port.HeatmapCell{Level: heatmap.Level(values[0]), Key: heatmap.Key{
-		Axis: uint8(values[1]), Along: int32(values[2]), Across: int32(values[3]),
+	cell := port.HeatmapCell{Level: heatmap.Level(level), Key: heatmap.Key{
+		Axis: uint8(axis), Along: int32(along), Across: int32(across),
 	}}
 	return cell, cell.Key.Valid(cell.Level)
 }

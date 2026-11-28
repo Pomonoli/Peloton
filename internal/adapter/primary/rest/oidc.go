@@ -125,7 +125,7 @@ func (h *OIDCHandlers) callback(w http.ResponseWriter, r *http.Request) {
 		Code:          code,
 		CodeVerifier:  flow.CodeVerifier,
 		ExpectedNonce: flow.Nonce,
-		ClientIP:      clientIP(r),
+		ClientIP:      ClientIP(r),
 		UserAgent:     r.UserAgent(),
 	})
 	if err != nil {

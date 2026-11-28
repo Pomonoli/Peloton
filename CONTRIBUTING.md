@@ -149,9 +149,11 @@ suites together and gates `COVER_MIN`; without it, it runs the unit suite only
 against the lower `COVER_MIN_UNIT` and says so. CI always provides the database
 (a service container in `.github/workflows/check.yml`) and fails if it is missing.
 
-The `proto-breaking` step in `make check` also requires a reachable `v*`
-release tag. `make lint`, `make test`, and `make test-integration` can run
-independently in a checkout without one.
+The `proto-breaking` step compares against the previous `v*` release.
+Before the first release, CI uses the pull request base or the branch tip
+before a push. Local runs use the merge base with `origin/main`, or the
+first parent on an up-to-date main checkout. Set `PROTO_BASE` to select a
+different pre-release baseline.
 
 For browser regressions, generate the web dependencies with `make web-deps`,
 then run the suites from `web/` with their fixture API.

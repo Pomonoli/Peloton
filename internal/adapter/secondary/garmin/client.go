@@ -230,7 +230,7 @@ func (c *Client) request(ctx context.Context, method, endpoint, auth, accept str
 		}
 		return nil, errors.New("Garmin Connect is unreachable")
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	switch {
 	case res.StatusCode == http.StatusUnauthorized, res.StatusCode == http.StatusForbidden,
 		method == http.MethodPost && res.StatusCode == http.StatusBadRequest:

@@ -20,6 +20,7 @@ package config
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"os"
 	"reflect"
 	"strings"
@@ -103,6 +104,10 @@ type HTTPConfig struct {
 	// CORSAllowedOrigins is consulted by the Connect-RPC middleware.
 	// Empty list = same-origin only.
 	CORSAllowedOrigins []string `env:"CORS_ALLOWED_ORIGINS"`
+
+	// TrustedProxies lists the CIDRs of reverse proxies allowed to supply
+	// forwarding addresses. An empty list uses the direct TCP peer.
+	TrustedProxies []netip.Prefix `env:"TRUSTED_PROXIES"`
 
 	// PublicBaseURL is the externally-visible URL the OIDC redirect
 	// callback uses. Defaults to "http://localhost:8080" for dev; in

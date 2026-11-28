@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { APP_NAME } from '$app/env/public';
-	import { onMount } from 'svelte';
 	import SportIcon from '#lib/components/SportIcon.svelte';
 	import { formatDistance, formatDuration, formatRelativeDate, formatSpeed } from '#lib/format.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -32,25 +31,33 @@
 	let owner = $state<Card | null>(null);
 	let error = $state<string | null>(null);
 
-	async function load() {
+	async function load(token: string, signal: AbortSignal) {
 		try {
-			const res = await fetch(`/api/shared/${data.token}`);
+			const res = await fetch(`/api/shared/${encodeURIComponent(token)}`, { signal });
+			if (signal.aborted) return;
 			if (res.status === 404) {
 				error = 'This link is invalid or has been revoked.';
 				return;
 			}
 			if (!res.ok) throw new Error((await res.text()).trim());
 			const body = await res.json();
+			if (signal.aborted) return;
 			activity = body.activity;
 			owner = body.owner;
 		} catch (e) {
-			error = (e as Error).message;
+			if (!signal.aborted) error = (e as Error).message;
 		}
 	}
 
 	const can = (c: string) => activity?.visible_categories?.includes(c) ?? false;
 
-	onMount(load);
+	$effect(() => {
+		const token = data.token;
+		const request = new AbortController();
+		activity = owner = error = null;
+		void load(token, request.signal);
+		return () => request.abort();
+	});
 </script>
 
 <svelte:head><title>Shared activity · {APP_NAME}</title></svelte:head>

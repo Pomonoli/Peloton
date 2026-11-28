@@ -10,3 +10,14 @@ it('promotes a column while preserving prior criteria and toggles the primary', 
 	expect(compareSortedValues(100, 9, 'asc')).toBeGreaterThan(0);
 	expect(compareSortedValues(null, 9, 'desc')).toBeGreaterThan(0);
 });
+
+it('sorts names and numbers in either direction, with absent values last', () => {
+	expect(compareSortedValues('Alp', 'Zolder', 'asc')).toBeLessThan(0);
+	expect(compareSortedValues('Alp', 'Zolder', 'desc')).toBeGreaterThan(0);
+	expect(compareSortedValues(10, 20, 'desc')).toBeGreaterThan(0);
+	expect(compareSortedValues('Alp', undefined, 'asc')).toBeLessThan(0);
+	expect(compareSortedValues(null, undefined, 'asc')).toBe(0);
+
+	const descending = [{ column: 'name', direction: 'desc' }] as const;
+	expect(promoteSort([...descending], 'name')).toEqual([{ column: 'name', direction: 'asc' }]);
+});

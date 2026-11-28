@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/spf13/cobra"
 
+	"github.com/opencairn-org/cairn-core/internal/adapter/primary/rest"
 	webui "github.com/opencairn-org/cairn-core/internal/adapter/primary/web"
 	"github.com/opencairn-org/cairn-core/internal/branding"
 	"github.com/opencairn-org/cairn-core/internal/config"
@@ -195,13 +197,13 @@ func serveReadyzHandler(pool *pgxpool.Pool, app *App) http.HandlerFunc {
 func serveReadyzChecks(ctx context.Context, pool *pgxpool.Pool, app *App) (map[string]string, bool) {
 	checks := map[string]string{}
 	ok := true
-	fail := func(name string, err error) {
-		checks[name] = "error: " + err.Error()
+	fail := func(name string) {
+		checks[name] = "unavailable"
 		ok = false
 	}
 
 	if err := pool.Ping(ctx); err != nil {
-		fail("postgres", err)
+		fail("postgres")
 	} else {
 		checks["postgres"] = "ok"
 	}
@@ -209,12 +211,12 @@ func serveReadyzChecks(ctx context.Context, pool *pgxpool.Pool, app *App) (map[s
 		if app.NATSBus.Conn().IsConnected() {
 			checks["nats"] = "ok"
 		} else {
-			fail("nats", errors.New("not connected"))
+			fail("nats")
 		}
 	}
 	if app.BlobStore != nil {
 		if err := app.BlobStore.Healthy(ctx); err != nil {
-			fail("blob_store", err)
+			fail("blob_store")
 		} else {
 			checks["blob_store"] = "ok"
 		}
@@ -348,11 +350,11 @@ func serveMountPlatform(mux *http.ServeMux, app *App, logger *slog.Logger) {
 
 // serveNewHTTPServer wraps mux in the middleware chain and builds the server.
 func serveNewHTTPServer(ctx context.Context, cfg *config.Config, mux *http.ServeMux) *http.Server {
-	// Per-caller request-rate ceiling (per session, else per IP). Generous by
+	// Per-IP request-rate ceiling. Generous by
 	// default so the polling SPA isn't throttled; override via env.
 	perMin := 600.0
 	if v := os.Getenv("CAIRN_HTTP_RATE_LIMIT_PER_MIN"); v != "" {
-		if n, err := strconv.ParseFloat(v, 64); err == nil && n > 0 {
+		if n, err := strconv.ParseFloat(v, 64); err == nil && n >= 1 && !math.IsInf(n, 0) {
 			perMin = n
 		}
 	}
@@ -368,7 +370,7 @@ func serveNewHTTPServer(ctx context.Context, cfg *config.Config, mux *http.Serve
 
 	return &http.Server{
 		Addr:              cfg.HTTP.Addr,
-		Handler:           serveHandlerChain(httpLimiter, mux),
+		Handler:           rest.WithTrustedProxies(cfg.HTTP.TrustedProxies, serveHandlerChain(httpLimiter, mux)),
 		Protocols:         protocols,
 		ReadTimeout:       cfg.HTTP.ReadTimeout,
 		ReadHeaderTimeout: cfg.HTTP.ReadTimeout,

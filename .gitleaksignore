@@ -6,3 +6,6 @@
 8fe9d0524f7330dcfe797fea640798d7c998675e:docker-compose.interop.yml:generic-api-key:20
 7a904759aac635753ab2e8829c85d47c1da63b83:README.md:generic-api-key:492
 7a904759aac635753ab2e8829c85d47c1da63b83:docs/architecture.md:generic-api-key:340
+
+# The in-memory record archive integration fixture uses a synthetic object key.
+e004b3092e40ae58e34ce04c34988d175ab72935:cmd/server/peloton_views_integration_test.go:generic-api-key:258

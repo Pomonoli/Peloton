@@ -167,7 +167,7 @@ func (p *Provider) read(req *http.Request) ([]byte, int, error) {
 	if err != nil {
 		return nil, 0, fmt.Errorf("Tailwind KOMpass request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return nil, resp.StatusCode, fmt.Errorf("Tailwind KOMpass returned HTTP %d", resp.StatusCode)
 	}

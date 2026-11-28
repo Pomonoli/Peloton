@@ -2,6 +2,7 @@ package waas
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -21,7 +22,7 @@ func TestCatalogWhitelist(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := &source{}
 			_, err := (&Catalog{Source: s}).Open(context.Background(), name)
-			if err != domain.ErrNotFound || s.calls != 0 {
+			if !errors.Is(err, domain.ErrNotFound) || s.calls != 0 {
 				t.Fatalf("invalid name reached source: %v, %d calls", err, s.calls)
 			}
 		})

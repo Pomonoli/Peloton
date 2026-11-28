@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -95,7 +96,7 @@ func (r *SegmentRepo) FindSimilarActivities(ctx context.Context, q domain.Simila
 	err = db.QueryRow(ctx, `SELECT heatmap_revision FROM activity_sources
 		WHERE id = $1 AND activity_id = $2 AND status <> 'detached'`,
 		q.SourceID.UUID(), q.ActivityID.UUID()).Scan(&target.revision)
-	if err == pgx.ErrNoRows {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {

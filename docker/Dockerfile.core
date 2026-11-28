@@ -1,7 +1,7 @@
 # Cairn core image — ONE distroless binary that serves the API + the web UI.
 #
 # Build context is the repo root:
-#   docker build -f docker/Dockerfile.server -t cairn .
+#   docker build -f docker/Dockerfile.core -t cairn .
 #
 # Stages:
 #   1. proto — generate the proto code (gen/ + web/src/lib/proto) OFFLINE using
@@ -13,9 +13,9 @@
 #              both /cairn.v1.* + REST and / (the SPA). No Node, no separate
 #              web deployment, no package manager in the runtime image.
 #
-# The generated proto code (gen/) is NOT committed and is NOT expected in the
-# build context — the `proto` stage regenerates it in-image via the build-base
-# toolchain. CI may override BUILD_BASE to pin the toolchain by digest.
+# The Go protobuf stubs are committed and validated by make proto-check.
+# The proto stage generates the TypeScript stubs for the web build.
+# CI may override BUILD_BASE to pin the toolchain by digest.
 
 # Shared toolchain image (Go + Node + buf + local proto plugins). Bump the tag
 # when docker/Dockerfile.build-base's pinned tool versions change.
@@ -25,17 +25,14 @@ ARG BUILD_BASE=ghcr.io/opencairn-org/cairn-build-base:1
 FROM ${BUILD_BASE} AS proto
 
 WORKDIR /src
-# Only what `make proto` needs: the Makefile + the proto schemas + buf config.
-COPY Makefile ./
 COPY api ./api
-# Produces /src/gen/{proto,openapi} and /src/web/src/lib/proto (+ python stubs).
-RUN make proto
+RUN cd api/proto && buf generate
 
 # ---- stage 2: build the static SPA -----------------------------------------
 FROM ${BUILD_BASE} AS web
 
 WORKDIR /web
-COPY web/package.json web/package-lock.json ./
+COPY web/.npmrc web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
 COPY internal/branding/brand.json /internal/branding/brand.json
@@ -55,10 +52,10 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 
-# Go source + generated proto (from the proto stage) + proto schemas (api/).
+# Go source, committed protobuf stubs and API schemas.
 COPY cmd ./cmd
 COPY internal ./internal
-COPY --from=proto /src/gen ./gen
+COPY gen/proto ./gen/proto
 COPY api ./api
 
 # Replace the committed placeholder with the real SPA build, then embed it.

@@ -83,22 +83,13 @@ func (u *Imports) DispatchAccount(ctx context.Context, log *slog.Logger, id doma
 	if domain.RateLimitedNow(acct.RateLimit, time.Now()) {
 		return // paused until the window resets
 	}
-	counts, err := u.Queue.CountByStatus(ctx, id)
-	if err != nil {
-		log.Warn("queue: count by status failed", "account_id", id, "error", err)
-		return
-	}
-	avail := queueMaxInFlightPerAccount - counts[domain.ImportStatusInProgress]
-	if avail <= 0 {
-		return
-	}
 	name, err := u.Router.AccountWorker(ctx, acct)
 	if err != nil {
 		log.Warn("queue: no worker pool for account", "account_id", id, "error", err)
 		return
 	}
 	subject := domain.JobSubject("fetch_source", acct.Provider, name)
-	items, err := u.Queue.ClaimPending(ctx, id, avail)
+	items, err := u.Queue.ClaimPending(ctx, id, queueMaxInFlightPerAccount)
 	if err != nil {
 		log.Warn("queue: claim pending failed", "account_id", id, "error", err)
 		return
@@ -106,15 +97,22 @@ func (u *Imports) DispatchAccount(ctx context.Context, log *slog.Logger, id doma
 	if len(items) == 0 {
 		return
 	}
+	published := 0
 	for _, it := range items {
 		body, _ := json.Marshal(fetchSourceJobBody{
 			JobID: it.ID.String(), AccountID: id.String(), UserID: it.UserID.String(),
 			Provider: it.Provider, ExtID: it.ExternalID, FetchStreams: true, Reason: "queue",
 		})
-		msgID := "queue:" + it.Provider + ":" + id.String() + ":" + it.ExternalID
+		// Each claim has its own deduplication key. A deliberate re-import
+		// can run again within JetStream's duplicate window.
+		msgID := "queue:" + it.ID.String() + ":" + it.StartedAt.UTC().Format(time.RFC3339Nano)
 		if err := u.Bus.Publish(ctx, subject, msgID, body); err != nil {
-			_ = u.Queue.MarkFailed(ctx, it.ID, "dispatch: "+err.Error())
+			// A timeout may still have delivered the message. Give the result
+			// time to arrive, then let the stale-item reaper retry at its cap.
+			log.Warn("queue: publish did not confirm", "account_id", id, "item_id", it.ID, "error", err)
+			continue
 		}
+		published++
 	}
-	log.Info("dispatched queue items", "account_id", id, "n", len(items))
+	log.Info("dispatched queue items", "account_id", id, "n", published)
 }

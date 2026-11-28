@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"mime"
 	"net/http"
 	"strconv"
 	"strings"
@@ -25,11 +26,26 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 	}
 }
 
+func downloadDisposition(filename string) string {
+	return mime.FormatMediaType("attachment", map[string]string{"filename": filename})
+}
+
 // decodeJSONBody decodes the request body into dst, capping the body size to
 // guard against oversized payloads. Returns an error on malformed JSON.
 func decodeJSONBody(r *http.Request, dst any) error {
 	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
-	return dec.Decode(dst)
+	if err := dec.Decode(dst); err != nil {
+		return err
+	}
+	var trailing json.RawMessage
+	switch err := dec.Decode(&trailing); {
+	case errors.Is(err, io.EOF):
+		return nil
+	case err != nil:
+		return err
+	default:
+		return errors.New("request body must contain a single JSON value")
+	}
 }
 
 // decodeOptionalJSONBody is decodeJSONBody for endpoints whose body is
@@ -112,30 +128,10 @@ func writeActionError(w http.ResponseWriter, err error, fallback string) {
 	case port.ActionErrorQuota, port.ActionErrorForbidden:
 		status = http.StatusForbidden
 	case port.ActionErrorInternal:
+		http.Error(w, fallback, status)
+		return
 	}
 	http.Error(w, ae.Msg, status)
-}
-
-// clientIP is the caller's address, preferring the proxy headers.
-func clientIP(r *http.Request) string {
-	if v := r.Header.Get("X-Forwarded-For"); v != "" {
-		if i := strings.IndexByte(v, ','); i > 0 {
-			return strings.TrimSpace(v[:i])
-		}
-		return strings.TrimSpace(v)
-	}
-	if v := r.Header.Get("X-Real-IP"); v != "" {
-		return v
-	}
-	return r.RemoteAddr
-}
-
-// hostOnly strips the port from an address.
-func hostOnly(addr string) string {
-	if i := strings.LastIndexByte(addr, ':'); i > 0 && strings.Count(addr, ":") == 1 {
-		addr = addr[:i]
-	}
-	return strings.Trim(addr, "[]")
 }
 
 // truncateUA bounds a user agent for storage.

@@ -43,19 +43,6 @@ func safeRedirect(dest string) string {
 	return dest
 }
 
-func clientIP(r *http.Request) string {
-	if v := r.Header.Get("X-Forwarded-For"); v != "" {
-		if i := strings.IndexByte(v, ','); i > 0 {
-			return strings.TrimSpace(v[:i])
-		}
-		return strings.TrimSpace(v)
-	}
-	if v := r.Header.Get("X-Real-IP"); v != "" {
-		return v
-	}
-	return r.RemoteAddr
-}
-
 // sendVerificationEmail mails a verification link (Connect signup path).
 func sendVerificationEmail(ctx context.Context, app *App, logger *slog.Logger, base string, user domain.User) error {
 	err := acctVerification(app, base).Send(ctx, user)
