@@ -15,6 +15,8 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	cairnv1 "github.com/opencairn-org/cairn-core/gen/proto/cairn/v1"
+	"github.com/opencairn-org/cairn-core/internal/domain"
+	"github.com/opencairn-org/cairn-core/internal/protoconv"
 )
 
 // Ext returns the lower-cased extension (with dot) of a filename.
@@ -143,7 +145,7 @@ type tcxFile struct {
 		Activity []struct {
 			Sport string `xml:"Sport,attr"`
 			Lap   []struct {
-				Track struct {
+				Tracks []struct {
 					Pt []tcxPt `xml:"Trackpoint"`
 				} `xml:"Track"`
 			} `xml:"Lap"`
@@ -181,20 +183,28 @@ func parseTCX(raw []byte) (*cairnv1.ActivitySourcePayload, *cairnv1.ActivityStre
 
 	b := newActivityBuilder("", act.Sport)
 	for _, lap := range act.Lap {
-		for _, p := range lap.Track.Pt {
-			t, _ := time.Parse(time.RFC3339, p.Time)
-			sp := samplePoint{Time: t, Alt: p.Alt, Dist: p.Dist, Cad: p.Cad, Power: p.Ext.Watts, Speed: p.Ext.Speed}
-			if p.Position != nil {
-				sp.HasLatLon, sp.Lat, sp.Lon = true, p.Position.Lat, p.Position.Lon
+		for i, track := range lap.Tracks {
+			if i > 0 && len(track.Pt) > 0 {
+				b.add(samplePoint{})
 			}
-			if p.HRBpm != nil {
-				hr := p.HRBpm.Value
-				sp.HR = &hr
+			for _, point := range track.Pt {
+				b.add(point.sample())
 			}
-			b.add(sp)
 		}
 	}
 	return b.finish()
+}
+
+func (p tcxPt) sample() samplePoint {
+	t, _ := time.Parse(time.RFC3339, p.Time)
+	sp := samplePoint{Time: t, Alt: p.Alt, Dist: p.Dist, Cad: p.Cad, Power: p.Ext.Watts, Speed: p.Ext.Speed}
+	if p.Position != nil {
+		sp.HasLatLon, sp.Lat, sp.Lon = true, p.Position.Lat, p.Position.Lon
+	}
+	if p.HRBpm != nil {
+		sp.HR = &p.HRBpm.Value
+	}
+	return sp
 }
 
 // ---------------------------------------------------------------------------
@@ -307,16 +317,14 @@ type columns struct {
 	haveLL, haveAlt, haveDist                     bool
 	haveSpeed, haveHR, havePow, haveCad, haveTemp bool
 	cumDist                                       float64
-	sumHR, cntHR, sumPow, cntPow                  float64
-	elevGain                                      float64
-	prevAlt                                       *float64
+	sensorPresence                                []byte
 }
 
 func newColumns(n int) *columns {
 	return &columns{
 		lat: mkF(n), lon: mkF(n), alt: mkF(n), dist: mkF(n), speed: mkF(n),
 		hr: mkI(n), power: mkI(n), cad: mkI(n),
-		temp: mkF(n),
+		temp: mkF(n), sensorPresence: make([]byte, n),
 	}
 }
 
@@ -328,49 +336,45 @@ func clampInt32(v int) int32 {
 // addGeo records position, distance and altitude for sample i.
 func (c *columns) addGeo(pts []samplePoint, i int, recordedDistance bool) {
 	p := pts[i]
-	if p.HasLatLon {
+	if p.hasValidPosition() {
 		c.lat[i], c.lon[i] = p.Lat, p.Lon
 		c.haveLL = true
-		if i > 0 && pts[i-1].HasLatLon && !pts[i-1].Time.IsZero() {
-			c.cumDist += haversine(pts[i-1].Lat, pts[i-1].Lon, p.Lat, p.Lon)
+		if i > 0 && pts[i-1].hasValidPosition() && recordingSeconds(pts[i-1], p) > 0 {
+			from := domain.GeoPoint{Lat: pts[i-1].Lat, Lon: pts[i-1].Lon}
+			to := domain.GeoPoint{Lat: p.Lat, Lon: p.Lon}
+			c.cumDist += domain.HaversineMeters(from, to)
 		}
 	}
-	if p.Dist != nil {
+	if p.Dist != nil && *p.Dist >= 0 && !math.IsInf(*p.Dist, 0) {
 		c.dist[i] = *p.Dist
 		c.haveDist = true
-	} else if p.HasLatLon && !recordedDistance {
+	} else if p.hasValidPosition() && !recordedDistance {
 		c.dist[i] = c.cumDist
 		c.haveDist = true
 	}
-	if p.Alt != nil {
+	if domain.ValidRecordingAltitude(domain.StreamSample{AltitudeM: p.Alt}) {
 		c.alt[i] = *p.Alt
 		c.haveAlt = true
-		if c.prevAlt != nil && *p.Alt > *c.prevAlt {
-			c.elevGain += *p.Alt - *c.prevAlt
-		}
-		c.prevAlt = p.Alt
 	}
 }
 
 // addSensors records speed, HR, power, cadence and temperature for sample i.
 func (c *columns) addSensors(p samplePoint, i int) {
-	if p.Speed != nil {
+	if p.Speed != nil && *p.Speed >= 0 && !math.IsInf(*p.Speed, 0) {
 		c.speed[i] = *p.Speed
 		c.haveSpeed = true
 	}
-	if p.HR != nil {
+	hr, power, cadence := usableSensor(p.HR, 1), usableSensor(p.Power, 0), usableSensor(p.Cad, 0)
+	c.sensorPresence[i] = protoconv.SensorPresence(hr, power, cadence)
+	if hr {
 		c.hr[i] = clampInt32(*p.HR)
 		c.haveHR = true
-		c.sumHR += float64(*p.HR)
-		c.cntHR++
 	}
-	if p.Power != nil {
+	if power {
 		c.power[i] = clampInt32(*p.Power)
 		c.havePow = true
-		c.sumPow += float64(*p.Power)
-		c.cntPow++
 	}
-	if p.Cad != nil {
+	if cadence {
 		c.cad[i] = clampInt32(*p.Cad)
 		c.haveCad = true
 	}
@@ -415,32 +419,10 @@ func (c *columns) fillStream(st *cairnv1.ActivityStream) {
 		st.TemperatureC = c.temp
 		ch = append(ch, cairnv1.StreamChannel_STREAM_CHANNEL_TEMPERATURE)
 	}
+	if c.haveHR || c.havePow || c.haveCad {
+		st.SensorPresence = c.sensorPresence
+	}
 	st.Channels = ch
-}
-
-// summary derives the activity summary from the accumulated columns.
-func (c *columns) summary(n int) *cairnv1.ActivitySummary {
-	summary := &cairnv1.ActivitySummary{}
-	if c.haveDist {
-		for i := n - 1; i >= 0; i-- {
-			if !math.IsNaN(c.dist[i]) {
-				summary.DistanceM = &c.dist[i]
-				break
-			}
-		}
-	}
-	if c.haveAlt {
-		summary.ElevationGainM = &c.elevGain
-	}
-	if c.cntHR > 0 {
-		v := int32(c.sumHR / c.cntHR)
-		summary.AvgHeartRateBpm = &v
-	}
-	if c.cntPow > 0 {
-		v := int32(c.sumPow / c.cntPow)
-		summary.AvgPowerW = &v
-	}
-	return summary
 }
 
 func (b *activityBuilder) finish() (*cairnv1.ActivitySourcePayload, *cairnv1.ActivityStream, error) {
@@ -498,7 +480,7 @@ func (b *activityBuilder) finishWithin(recordedStart, recordedEnd time.Time) (*c
 		ElapsedDuration:    durationpb.New(end.Sub(start)),
 		MovingDuration:     durationpb.New(end.Sub(start)),
 		Timezone:           "UTC",
-		Summary:            c.summary(n),
+		Summary:            c.summary(pts),
 	}
 	return payload, st, nil
 }
@@ -506,14 +488,16 @@ func (b *activityBuilder) finishWithin(recordedStart, recordedEnd time.Time) (*c
 func trackTimeBounds(pts []samplePoint, recordedStart, recordedEnd time.Time) (time.Time, time.Time) {
 	start, end := recordedStart, recordedEnd
 	if len(pts) > 0 {
-		trackStart, trackEnd := pts[0].Time, pts[len(pts)-1].Time
-		if trackEnd.Before(trackStart) {
-			// Keep the recorded order when the final point's clock rolled backwards.
-			trackEnd = trackStart
-			for _, p := range pts {
-				if p.Time.After(trackEnd) {
-					trackEnd = p.Time
-				}
+		trackStart, trackEnd := pts[0].Time, pts[0].Time
+		for _, p := range pts[1:] {
+			if p.Time.IsZero() {
+				continue
+			}
+			if p.Time.Before(trackStart) {
+				trackStart = p.Time
+			}
+			if p.Time.After(trackEnd) {
+				trackEnd = p.Time
 			}
 		}
 		if recordedStart.IsZero() || recordedStart.After(trackStart) || recordedEnd.Before(trackEnd) {
@@ -549,13 +533,7 @@ func mkF(n int) []float64 {
 }
 func mkI(n int) []int32 { return make([]int32, n) }
 
-// haversine returns the great-circle distance in metres.
-func haversine(lat1, lon1, lat2, lon2 float64) float64 {
-	const R = 6371000.0
-	rad := math.Pi / 180
-	dLat := (lat2 - lat1) * rad
-	dLon := (lon2 - lon1) * rad
-	a := math.Sin(dLat/2)*math.Sin(dLat/2) +
-		math.Cos(lat1*rad)*math.Cos(lat2*rad)*math.Sin(dLon/2)*math.Sin(dLon/2)
-	return R * 2 * math.Atan2(math.Sqrt(a), math.Sqrt(1-a))
+func (p samplePoint) hasValidPosition() bool {
+	return p.HasLatLon && p.Lat >= -90 && p.Lat <= 90 && p.Lon >= -180 && p.Lon <= 180 &&
+		(p.Lat != 0 || p.Lon != 0)
 }

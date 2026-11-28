@@ -9,6 +9,7 @@ import (
 
 	v1 "github.com/opencairn-org/cairn-core/gen/proto/cairn/v1"
 	"github.com/opencairn-org/cairn-core/internal/domain"
+	"github.com/opencairn-org/cairn-core/internal/protoconv"
 )
 
 // activityToProto converts a merged domain.Activity to its proto twin.
@@ -376,10 +377,8 @@ func reimportStatusToProto(s domain.ReimportStatus) v1.ReimportStatus {
 // listed in `channels` — clients only render arrays the response
 // declares as present.
 //
-// Nullable values within a populated channel: float columns use NaN
-// for "missing"; int columns use 0 (the proto repeated int32 has no
-// other in-band null sentinel — clients treat 0 in heart_rate_bpm as
-// "no reading" by convention).
+// Float columns use NaN for missing samples. Integer columns retain the
+// legacy zero placeholder and carry presence flags for current clients.
 // ---------------------------------------------------------------------------
 
 func streamToProto(s domain.Stream) *v1.ActivityStream {
@@ -404,6 +403,7 @@ type streamProtoColumns struct {
 	timeS                      []float64
 	lat, lon, alt, dist, speed []float64
 	hr, power, cadence         []int32
+	sensorPresence             []byte
 	temp, grade                []float64
 }
 
@@ -411,7 +411,7 @@ type streamProtoColumns struct {
 func streamProtoColumnsFrom(samples []domain.StreamSample) streamProtoColumns {
 	n := len(samples)
 	base := samples[0].Timestamp
-	c := streamProtoColumns{timeS: make([]float64, n)}
+	c := streamProtoColumns{timeS: make([]float64, n), sensorPresence: make([]byte, n)}
 	for i, sample := range samples {
 		c.timeS[i] = sample.Timestamp.Sub(base).Seconds()
 		c.lat = appendFloat(c.lat, sample.Latitude, n, i)
@@ -422,6 +422,7 @@ func streamProtoColumnsFrom(samples []domain.StreamSample) streamProtoColumns {
 		c.hr = appendInt16(c.hr, sample.HeartRateBpm, n, i)
 		c.power = appendInt16(c.power, sample.PowerW, n, i)
 		c.cadence = appendInt16(c.cadence, sample.Cadence, n, i)
+		c.sensorPresence[i] = protoconv.SensorPresence(sample.HeartRateBpm != nil, sample.PowerW != nil, sample.Cadence != nil)
 		c.temp = appendFloat32(c.temp, sample.TemperatureC, n, i)
 		c.grade = appendFloat32(c.grade, sample.Grade, n, i)
 	}
@@ -430,6 +431,9 @@ func streamProtoColumnsFrom(samples []domain.StreamSample) streamProtoColumns {
 
 // attach copies every present column onto out and lists it in out.Channels.
 func (c streamProtoColumns) attach(out *v1.ActivityStream) {
+	if c.hr != nil || c.power != nil || c.cadence != nil {
+		out.SensorPresence = c.sensorPresence
+	}
 	if c.lat != nil {
 		out.Latitude = c.lat
 		out.Channels = append(out.Channels, v1.StreamChannel_STREAM_CHANNEL_LATITUDE)

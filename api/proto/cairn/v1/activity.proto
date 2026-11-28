@@ -483,6 +483,11 @@ message ActivityStream {
   repeated int32 cadence = 18;
   repeated double temperature_c = 19;
   repeated double grade = 20;
+
+  // Optional per-sample presence flags for integer sensors. Bit 0 is heart
+  // rate, bit 1 is power and bit 2 is cadence. A clear bit denotes a
+  // missing sample. With no flags, integer columns use their legacy format.
+  bytes sensor_presence = 21;
 }
 
 // ----------------------------------------------------------------------------

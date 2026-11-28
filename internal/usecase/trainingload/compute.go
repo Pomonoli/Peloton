@@ -97,7 +97,7 @@ func trainingLoadTSSByDay(activities []domain.Activity) (map[time.Time]float64, 
 	tssByDay := make(map[time.Time]float64, 128)
 	activitiesUsed := 0
 	for _, a := range activities {
-		if !domain.ValidTrainingStress(a.Summary.TSS) {
+		if a.Type != domain.ActivityTypeRide || !domain.ValidTrainingStress(a.Summary.TSS) {
 			continue
 		}
 		day := truncateUTCDay(a.StartTime)
@@ -153,24 +153,6 @@ func dailyLoad(start, end time.Time, tssByDay map[time.Time]float64) func(func(t
 			}
 		}
 	}
-}
-
-// CommunitySeries reconstructs the curve from the activities this viewer may see.
-func CommunitySeries(ctx context.Context, reader port.ActivityReader, userID domain.UserID, start, end time.Time) ([]domain.TrainingLoadDay, error) {
-	startDay, endDay := truncateUTCDay(start), truncateUTCDay(end.Add(-time.Nanosecond))
-	if start.After(startDay) {
-		startDay = startDay.AddDate(0, 0, 1)
-	}
-	warmup := startDay.AddDate(0, 0, -180)
-	activities, err := reader.ListActivitiesForUser(ctx, userID, warmup, endDay.AddDate(0, 0, 1).Add(-time.Nanosecond))
-	if err != nil {
-		return nil, err
-	}
-	tss, used := trainingLoadTSSByDay(activities)
-	if used == 0 {
-		return nil, nil
-	}
-	return roundedSeries(warmup, startDay, endDay, tss), nil
 }
 
 // RecordedSeries applies the persisted training-load recurrence to the full
@@ -231,7 +213,7 @@ func (uc *ComputeTrainingLoadForUser) Execute(ctx context.Context, in Input) (Re
 
 	var result Result
 	err := uc.withOwner(ctx, in.UserID, func(ctx context.Context) error {
-		activities, err := uc.activities.ListActivitiesForUser(ctx, in.UserID, startDay, endDay.Add(24*time.Hour))
+		activities, err := uc.activities.ListActivitiesForUser(ctx, in.UserID, startDay, endDay.AddDate(0, 0, 1).Add(-time.Microsecond))
 		if err != nil {
 			return fmt.Errorf("list activities: %w", err)
 		}

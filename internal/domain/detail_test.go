@@ -11,8 +11,8 @@ func i16(v int16) *int16 { return &v }
 
 func TestComputeZones(t *testing.T) {
 	start := time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC)
-	// 20 min at 1 Hz: HR 150 (75 % of LTHR 200 → zone by band), power 200 (FTP 250).
-	samples := make([]StreamSample, 1200)
+	// 20 min at 1 Hz gives 1200 recorded intervals and one final sample.
+	samples := make([]StreamSample, 1201)
 	for i := range samples {
 		samples[i] = StreamSample{Timestamp: start.Add(time.Duration(i) * time.Second), HeartRateBpm: i16(150), PowerW: i16(200)}
 	}

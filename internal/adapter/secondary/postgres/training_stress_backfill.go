@@ -50,7 +50,7 @@ func (r *MaintenanceRepo) NextTrainingStressOwner(ctx context.Context, after dom
 func (r *MaintenanceRepo) CountMissingTrainingStress(ctx context.Context) (missing, withMovingTime int64, err error) {
 	err = dbtx(ctx, r.pool).QueryRow(ctx, `
 		SELECT count(*), count(*) FILTER (WHERE a.moving_duration_s > 0)
-		FROM activities a WHERE a.deleted_at IS NULL AND `+missingTrainingStressSQL,
+		FROM activities a WHERE a.deleted_at IS NULL AND a.type = 'ride' AND `+missingTrainingStressSQL,
 	).Scan(&missing, &withMovingTime)
 	return missing, withMovingTime, err
 }

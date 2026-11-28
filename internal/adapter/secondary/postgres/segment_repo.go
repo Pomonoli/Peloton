@@ -261,14 +261,16 @@ func (r *SegmentRepo) ListSegmentCandidatesForActivity(
 // SegmentEffort
 // ---------------------------------------------------------------------------
 
-const segmentEffortColumns = `
-	id, segment_id, activity_id, activity_source_id, user_id,
-	start_time, elapsed_s, moving_s,
-	start_offset, end_offset,
-	avg_heart_rate_bpm, max_heart_rate_bpm, avg_power_w, avg_cadence, avg_speed_mps,
-	personal_rank, instance_rank, is_personal_record, is_instance_record,
-	provider_effort_external_id,
-	created_at
+// Locally timed efforts use the same segment distance and elapsed time as
+// the comparison views, including efforts written by earlier releases.
+const segmentEffortReadColumns = `
+	e.id, e.segment_id, e.activity_id, e.activity_source_id, e.user_id,
+	e.start_time, e.elapsed_s, e.moving_s, e.start_offset, e.end_offset,
+	e.avg_heart_rate_bpm, e.max_heart_rate_bpm, e.avg_power_w, e.avg_cadence,
+	CASE WHEN e.provider_effort_external_id IS NULL AND e.elapsed_s > 0 AND e.elapsed_s < 'Infinity'::float8
+	     THEN s.distance_m / e.elapsed_s ELSE e.avg_speed_mps END AS avg_speed_mps,
+	e.personal_rank, e.instance_rank, e.is_personal_record, e.is_instance_record,
+	e.provider_effort_external_id, e.created_at
 `
 
 // SaveSegmentEffort upserts by natural key (segment_id, activity_source_id,
@@ -392,7 +394,7 @@ func (r *SegmentRepo) ListEffortSegmentsForSource(ctx context.Context, sourceID 
 // catalogEffortSQL selects a single recording per segment and ride,
 // preferring the canonical stream and retaining repeat traversals on it.
 const catalogEffortSQL = `
-	a.deleted_at IS NULL
+	a.deleted_at IS NULL AND a.type = s.activity_type
 	AND ` + canonicalSegmentSourceSQL + `
 	AND ` + catalogLocalEffortSQL + `
 	AND NOT EXISTS (
@@ -425,7 +427,7 @@ const canonicalSegmentSourceSQL = `EXISTS (
 func (r *SegmentRepo) ListEffortsForActivity(ctx context.Context, id domain.ActivityID) ([]domain.SegmentEffort, error) {
 	db := dbtx(ctx, r.pool)
 	rows, err := db.Query(ctx,
-		`SELECT `+prefixedColumns(segmentEffortColumns, "e.")+`
+		`SELECT `+segmentEffortReadColumns+`
 		   FROM segment_efforts e
 		   JOIN segments s ON s.id = e.segment_id
 		   JOIN activities a ON a.id = e.activity_id
@@ -462,7 +464,7 @@ func (r *SegmentRepo) ListEffortsForSegment(
 	switch scope {
 	case port.LeaderboardScopePersonalOnly:
 		rows, err = db.Query(ctx,
-			`SELECT `+prefixedColumns(segmentEffortColumns, "e.")+`
+			`SELECT `+segmentEffortReadColumns+`
 			   FROM segment_efforts e
 			   JOIN segments s ON s.id = e.segment_id
 			   JOIN activities a ON a.id = e.activity_id
@@ -472,27 +474,7 @@ func (r *SegmentRepo) ListEffortsForSegment(
 			segmentID.UUID(), viewerUserID.UUID(), limit, offset,
 		)
 	case port.LeaderboardScopeInstance:
-		// Visibility check: the viewer must be allowed to see this segment.
-		// We fold the check into the same query — if the segment is
-		// instance-scope (Cairn) OR private but owned by the viewer, OR
-		// Strava but owned by one of the viewer's external accounts.
-		rows, err = db.Query(ctx,
-			`SELECT `+prefixedColumns(segmentEffortColumns, "e.")+`
-			   FROM segment_efforts e
-			   JOIN segments s ON s.id = e.segment_id
-			   JOIN activities a ON a.id = e.activity_id
-			  WHERE e.segment_id = $1 AND NOT a.provider_restricted AND `+catalogEffortSQL+`
-			    AND (
-			        (s.source = 'native' AND s.scope = 'instance')
-			        OR (s.source = 'native' AND s.scope = 'private' AND s.owner_user_id = $2)
-			        OR (s.source = 'external' AND s.external_account_id IN (
-			            SELECT id FROM external_accounts WHERE user_id = $2
-			        ))
-			    )
-			  ORDER BY e.elapsed_s ASC
-			  LIMIT $3 OFFSET $4`,
-			segmentID.UUID(), viewerUserID.UUID(), limit, offset,
-		)
+		return r.listInstanceSegmentEfforts(ctx, segmentID, viewerUserID, limit, offset)
 	default:
 		return nil, fmt.Errorf("unknown leaderboard scope: %q", scope)
 	}
@@ -500,6 +482,40 @@ func (r *SegmentRepo) ListEffortsForSegment(
 		return nil, fmt.Errorf("list efforts for segment %s: %w", segmentID, err)
 	}
 	return pgCollectRows(rows, scanSegmentEffortRow, "scan leaderboard row", "iterate leaderboard")
+}
+
+func (r *SegmentRepo) listInstanceSegmentEfforts(ctx context.Context, segmentID domain.SegmentID, viewerUserID domain.UserID, limit, offset int) ([]domain.SegmentEffort, error) {
+	db := dbtx(ctx, r.pool)
+	// Visibility check: the viewer must be allowed to see this segment.
+	// We fold the check into the same query — if the segment is
+	// instance-scope (Cairn) OR private but owned by the viewer, OR
+	// Strava but owned by one of the viewer's external accounts.
+	rows, err := db.Query(ctx,
+		`SELECT `+segmentEffortReadColumns+`
+			   FROM segment_efforts e
+			   JOIN segments s ON s.id = e.segment_id
+			   JOIN activities a ON a.id = e.activity_id
+			  WHERE e.segment_id = $1 AND NOT a.provider_restricted AND NOT a.hidden_by_admin AND `+catalogEffortSQL+`
+			    AND (
+			        (s.source = 'native' AND s.scope = 'instance')
+			        OR (s.source = 'native' AND s.scope = 'private' AND s.owner_user_id = $2)
+			        OR (s.source = 'external' AND s.external_account_id IN (
+			            SELECT id FROM external_accounts WHERE user_id = $2
+			        ))
+			    )
+			  ORDER BY e.elapsed_s, e.start_time, e.id
+			  LIMIT $3 OFFSET $4`,
+		segmentID.UUID(), viewerUserID.UUID(), limit, offset,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list instance leaderboard: %w", err)
+	}
+	efforts, err := pgCollectRows(rows, scanSegmentEffortRow, "scan leaderboard row", "iterate leaderboard")
+	for i := range efforts {
+		efforts[i].InstanceRank = offset + i + 1
+		efforts[i].IsInstanceRecord = efforts[i].InstanceRank == 1
+	}
+	return efforts, err
 }
 
 // ---------------------------------------------------------------------------
@@ -517,11 +533,8 @@ func (r *SegmentRepo) ListEffortsForSegment(
 // of efforts) this is sub-millisecond and races between concurrent
 // match passes converge on the same correct state.
 //
-// Note: instance_rank is computed globally across every effort regardless
-// of segment scope (private/instance) or source (Strava/Cairn). The
-// visibility filter for "who can SEE this leaderboard" happens at read
-// time in ListEffortsForSegment — the denormalized column itself is
-// just a sort key.
+// Community reads apply current visibility and rank the eligible page even
+// when an activity has changed since the last rank refresh.
 func (r *SegmentRepo) RecomputeRanksForSegment(ctx context.Context, segmentID domain.SegmentID) error {
 	db := dbtx(ctx, r.pool)
 	_, err := db.Exec(ctx, `
@@ -529,8 +542,10 @@ func (r *SegmentRepo) RecomputeRanksForSegment(ctx context.Context, segmentID do
 			SELECT
 				e.id,
 				ROW_NUMBER() OVER (PARTITION BY e.user_id ORDER BY e.elapsed_s, e.start_time, e.id) AS personal_rank,
-				CASE WHEN s.source = 'strava_catalog' OR a.provider_restricted THEN 0
-				     ELSE ROW_NUMBER() OVER (PARTITION BY a.provider_restricted ORDER BY e.elapsed_s, e.start_time, e.id) END AS instance_rank
+				CASE WHEN s.source = 'strava_catalog' OR a.provider_restricted OR a.hidden_by_admin THEN 0
+				     ELSE ROW_NUMBER() OVER (
+				       PARTITION BY (a.provider_restricted OR a.hidden_by_admin)
+				       ORDER BY e.elapsed_s, e.start_time, e.id) END AS instance_rank
 			  FROM segment_efforts e
 			  JOIN segments s ON s.id = e.segment_id
 			  JOIN activities a ON a.id = e.activity_id

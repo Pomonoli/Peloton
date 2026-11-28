@@ -31,11 +31,10 @@ export function streamToView(s: ActivityStream | undefined): ActivityStreamView 
 
 	const coordinates: [number, number][] = [];
 	const track: TrackPoint[] = [];
-	// floats use NaN for missing (but 0 is valid, e.g. distance at start);
-	// ints use 0 for missing.
-	// Out-of-range samples count as missing too.
-	const nf = (v: number | undefined) => (v === undefined || Number.isNaN(v) ? null : v);
-	const nz = (v: number | undefined) => (v === undefined || v === 0 ? null : v);
+	const nf = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? v : null);
+	const hr = hasHR ? intColToNullable(s.heartRateBpm, s.sensorPresence, 1) : null;
+	const power = hasPower ? intColToNullable(s.powerW, s.sensorPresence, 2) : null;
+	const cadence = hasCad ? intColToNullable(s.cadence, s.sensorPresence, 4) : null;
 	if (hasGPS) {
 		for (let i = 0; i < s.sampleCount; i++) {
 			const lat = s.latitude[i];
@@ -52,9 +51,9 @@ export function streamToView(s: ActivityStream | undefined): ActivityStreamView 
 				distM: hasDist ? nf(s.distanceM[i]) : null,
 				eleM: hasEle ? nf(s.altitudeM[i]) : null,
 				speedKmh: speedMps == null ? null : Math.round(speedMps * 3.6 * 10) / 10,
-				hr: hasHR ? nz(s.heartRateBpm[i]) : null,
-				power: hasPower ? nz(s.powerW[i]) : null,
-				cadence: hasCad ? nz(s.cadence[i]) : null
+				hr: hr?.[i] ?? null,
+				power: power?.[i] ?? null,
+				cadence: cadence?.[i] ?? null
 			});
 		}
 	}
@@ -65,19 +64,19 @@ export function streamToView(s: ActivityStream | undefined): ActivityStreamView 
 		coordinates,
 		track,
 		offsets: s.timeS,
-		hr: channels.has(StreamChannel.HEART_RATE) ? intColToNullable(s.heartRateBpm) : null,
-		power: channels.has(StreamChannel.POWER) ? intColToNullable(s.powerW) : null,
-		cadence: channels.has(StreamChannel.CADENCE) ? intColToNullable(s.cadence) : null,
+		hr,
+		power,
+		cadence,
 		speed: channels.has(StreamChannel.SPEED) ? floatColToNullable(s.speedMps) : null,
 		altitude: channels.has(StreamChannel.ALTITUDE) ? floatColToNullable(s.altitudeM) : null
 	};
 }
 
-// In the proto column-oriented stream format int columns use 0 for
-// "missing" (repeated int32 has no in-band null). For chart rendering we
-// want real nulls so uPlot draws gaps; map 0 → null.
-function intColToNullable(col: number[]): (number | null)[] {
-	return col.map((v) => (v === 0 ? null : v));
+function intColToNullable(col: number[], presence: Uint8Array, mask: number): (number | null)[] {
+	return col.map((value, i) => {
+		const present = presence.length ? ((presence[i] ?? 0) & mask) !== 0 : value !== 0;
+		return present ? value : null;
+	});
 }
 
 // Float columns use NaN for missing.

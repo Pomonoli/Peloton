@@ -61,6 +61,9 @@ func (s *Stats) Get(ctx context.Context, userID domain.UserID) (StatsResult, err
 	}
 	out.ByYear, _ = s.activities.ActivityYearStats(ctx, userID)
 	out.LongestDistance = s.first(ctx, userID, "distance_desc")
+	if out.LongestDistance != nil && out.LongestDistance.Summary.DistanceM == nil {
+		out.LongestDistance = nil
+	}
 	out.LongestDuration = s.first(ctx, userID, "moving_duration_desc")
 	if out.LongestDuration != nil && out.LongestDuration.MovingDuration <= 0 {
 		out.LongestDuration = nil
@@ -88,22 +91,23 @@ func (s *Stats) TrainingLoad(ctx context.Context, userID domain.UserID, days int
 		return nil, ErrUnavailable
 	}
 	start, end := s.trainingLoadBounds(days)
-	if port.IsCommunityActivityRead(ctx) {
-		hidden, err := s.activities.HasHiddenTrainingStress(ctx, userID, end)
-		if err != nil {
-			return nil, fmt.Errorf("check for moderated training activities: %w", err)
-		}
-		if hidden {
-			return trainingload.CommunitySeries(ctx, s.activities, userID, start, end)
-		}
+	stress, err := s.activities.TrainingStressDays(ctx, userID, end)
+	if err != nil {
+		return nil, fmt.Errorf("read training stress: %w", err)
 	}
-	metrics, err := s.metrics.ListMetricsForUser(ctx, userID, "", start, end)
+	recorded := trainingload.RecordedSeries(stress, start, end)
+	if len(recorded) != 0 || port.IsCommunityActivityRead(ctx) {
+		return recorded, nil
+	}
+	// Keep provider metrics available to the owner when no cycling scores
+	// exist. Computed rows may predate a deletion or reclassification.
+	metrics, err := s.metrics.ListMetricsForUser(ctx, userID, "", start, end.Add(-time.Microsecond))
 	if err != nil {
 		return nil, fmt.Errorf("list metrics: %w", err)
 	}
-	if port.IsCommunityActivityRead(ctx) {
-		metrics = slices.DeleteFunc(metrics, func(m domain.Metric) bool { return !slices.Contains(domain.AllTrainingLoadKeys, m.Key) })
-	}
+	metrics = slices.DeleteFunc(metrics, func(m domain.Metric) bool {
+		return m.Provider == domain.MetricProviderComputed || !slices.Contains(domain.AllTrainingLoadKeys, m.Key)
+	})
 	return domain.TrainingLoadSeries(metrics), nil
 }
 
@@ -111,7 +115,7 @@ func (s *Stats) trainingLoadBounds(days int) (time.Time, time.Time) {
 	if days <= 0 || days > TrainingLoadMaxDays {
 		days = TrainingLoadDefaultDays
 	}
-	end := s.now().UTC().Add(24 * time.Hour)
+	end := s.now().UTC().Truncate(24*time.Hour).AddDate(0, 0, 1)
 	return end.AddDate(0, 0, -days), end
 }
 

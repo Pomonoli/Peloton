@@ -109,17 +109,6 @@ func (r *ActivityRepo) ListActivitiesForUser(ctx context.Context, userID domain.
 	return activities, nil
 }
 
-func (r *ActivityRepo) HasHiddenTrainingStress(_ context.Context, userID domain.UserID, before time.Time) (bool, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for _, a := range r.Activities {
-		if a.UserID == userID && !a.IsDeleted() && (a.HiddenByAdmin || a.ProviderRestricted) && a.Summary.TSS != nil && a.StartTime.Before(before) {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
 func (r *ActivityRepo) ListRecentActivitiesForUser(ctx context.Context, userID domain.UserID, limit int) ([]domain.Activity, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -459,7 +448,11 @@ func (r *ActivityRepo) ActivityYearStats(ctx context.Context, userID domain.User
 		if years[y] == nil {
 			years[y] = &port.ActivityYearStat{Year: y}
 		}
-		years[y].Count++
+		year := years[y]
+		year.Count++
+		year.DistanceM += domain.Deref(a.Summary.DistanceM)
+		year.MovingS += a.MovingDuration.Seconds()
+		year.ElevationGainM += domain.Deref(a.Summary.ElevationGainM)
 	}
 	out := make([]port.ActivityYearStat, 0, len(years))
 	for _, y := range years {
@@ -591,7 +584,7 @@ func (r *ActivityRepo) ActivitySportTotals(ctx context.Context, userID domain.Us
 		s.MovingS += a.MovingDuration.Seconds()
 		if a.Summary.DistanceM != nil {
 			s.DistanceM += *a.Summary.DistanceM
-			if *a.Summary.DistanceM > 0 && a.MovingDuration > 0 {
+			if speed := domain.ActivityAverageSpeed(a.Summary.DistanceM, a.MovingDuration); speed != nil && a.MovingDuration <= a.ElapsedDuration {
 				s.pairedDistance += *a.Summary.DistanceM
 				s.pairedTime += a.MovingDuration.Seconds()
 			}
@@ -614,7 +607,7 @@ func (r *ActivityRepo) TrainingStressDays(ctx context.Context, userID domain.Use
 	defer r.mu.Unlock()
 	days := make(map[string]port.TrainingStressDay)
 	for _, a := range r.Activities {
-		if a.UserID != userID || a.IsDeleted() || !a.StartTime.Before(end) ||
+		if a.UserID != userID || a.Type != domain.ActivityTypeRide || a.IsDeleted() || !a.StartTime.Before(end) ||
 			(port.IsCommunityActivityRead(ctx) && (a.HiddenByAdmin || a.ProviderRestricted)) {
 			continue
 		}

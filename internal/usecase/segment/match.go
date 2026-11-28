@@ -233,7 +233,7 @@ func (uc *MatchSegmentsForActivity) matchCandidates(
 		}
 		for _, section := range sections {
 			start, end := section[0], section[1]
-			efforts = uc.appendSectionEfforts(efforts, act, src, seg, polyline, samples, validated.Legs, start, end, touched)
+			efforts = uc.appendSectionEfforts(efforts, act, src, seg, polyline, samples, start, end, touched)
 		}
 	}
 	return efforts
@@ -275,11 +275,12 @@ func (uc *MatchSegmentsForActivity) buildEffort(
 	avgHR, maxHR := avgMaxHR(window)
 	avgP := avgPower(window)
 	avgC := avgCadence(window)
-	avgS := avgSpeed(window)
+	var avgS *float64
+	if seg.DistanceM > 0 && m.ElapsedSeconds > 0 {
+		avgS = new(seg.DistanceM / m.ElapsedSeconds)
+	}
 	var effortID domain.SegmentEffortID
 	if seg.Source == domain.SegmentSourceStravaCatalog {
-		speed := seg.DistanceM / m.ElapsedSeconds
-		avgS = &speed
 		effortKey := src.ID.String() + ":" + strconv.Itoa(m.StartOffset)
 		effortID = domain.SegmentEffortID(uuid.NewSHA1(seg.ID.UUID(), []byte(effortKey)))
 	} else {
@@ -367,23 +368,6 @@ func avgCadence(window []domain.StreamSample) *int {
 	return &avg
 }
 
-func avgSpeed(window []domain.StreamSample) *float64 {
-	var sum float64
-	var count int
-	for _, s := range window {
-		if s.SpeedMps == nil {
-			continue
-		}
-		sum += *s.SpeedMps
-		count++
-	}
-	if count == 0 {
-		return nil
-	}
-	avg := sum / float64(count)
-	return &avg
-}
-
 func (uc *MatchSegmentsForActivity) priorMatchedSegments(ctx context.Context, sourceID domain.SourceID) (map[domain.SegmentID]struct{}, error) {
 	touched := make(map[domain.SegmentID]struct{})
 	if index, ok := uc.segments.(port.SegmentEffortSourceIndex); ok && uc.recomputeRanks != nil {
@@ -398,7 +382,7 @@ func (uc *MatchSegmentsForActivity) priorMatchedSegments(ctx context.Context, so
 	return touched, nil
 }
 
-func (uc *MatchSegmentsForActivity) appendSectionEfforts(efforts []domain.SegmentEffort, act domain.Activity, src domain.ActivitySource, seg domain.Segment, polyline []domain.GeoPoint, samples []domain.StreamSample, legs []domain.CyclingLeg, start, end int, touched map[domain.SegmentID]struct{}) []domain.SegmentEffort {
+func (uc *MatchSegmentsForActivity) appendSectionEfforts(efforts []domain.SegmentEffort, act domain.Activity, src domain.ActivitySource, seg domain.Segment, polyline []domain.GeoPoint, samples []domain.StreamSample, start, end int, touched map[domain.SegmentID]struct{}) []domain.SegmentEffort {
 	var matches []domain.SegmentMatch
 	if seg.Source == domain.SegmentSourceStravaCatalog {
 		matches = domain.MatchRecordedSegment(samples[start:end], polyline)
@@ -409,13 +393,7 @@ func (uc *MatchSegmentsForActivity) appendSectionEfforts(efforts []domain.Segmen
 		m.StartOffset += start
 		m.EndOffset += start
 		effort := uc.buildEffort(act, src, seg, samples, m)
-		if len(legs) > 0 && seg.Source != domain.SegmentSourceStravaCatalog {
-			var distance float64
-			for _, leg := range legs[m.StartOffset+1 : m.EndOffset+1] {
-				distance += leg.DistanceM
-			}
-			effort.AvgSpeedMps = new(distance / effort.ElapsedS)
-		}
+
 		efforts = append(efforts, effort)
 		touched[seg.ID] = struct{}{}
 	}

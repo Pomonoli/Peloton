@@ -22,7 +22,7 @@ func TestAnalysisRangeAndCoverage(t *testing.T) {
 		t.Helper()
 		id := domain.ActivityID(uuid.New())
 		if err := repo.SaveActivity(t.Context(), domain.Activity{
-			ID: id, UserID: user, StartTime: now.AddDate(0, 0, -daysAgo), Summary: summary, HiddenByAdmin: hidden,
+			ID: id, UserID: user, Type: domain.ActivityTypeRide, StartTime: now.AddDate(0, 0, -daysAgo), Summary: summary, HiddenByAdmin: hidden,
 		}); err != nil {
 			t.Fatal(err)
 		}

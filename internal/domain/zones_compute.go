@@ -86,8 +86,9 @@ func zoneSummary(basis string, ref float64, bands []ZoneBand, secs []float64) *Z
 	s := &ZoneSummary{Basis: basis, Reference: ref, Zones: make([]ZoneBucket, len(bands))}
 	total := 0.0
 	for i, b := range bands {
+		previous := int(total + 0.5)
 		total += secs[i]
-		s.Zones[i] = ZoneBucket{Label: b.Label, LowPct: b.LowPct, HighPct: b.HighPct, Seconds: int(secs[i] + 0.5)}
+		s.Zones[i] = ZoneBucket{Label: b.Label, LowPct: b.LowPct, HighPct: b.HighPct, Seconds: int(total+0.5) - previous}
 	}
 	s.TotalSeconds = int(total + 0.5)
 	return s
@@ -111,34 +112,26 @@ type zoneSeries struct {
 }
 
 func zoneSampleDt(samples []StreamSample, i int) float64 {
-	if i+1 >= len(samples) {
-		return 1.0
+	if i+1 >= len(samples) || !ContinuousRecordingLeg(samples[i], samples[i+1], zonesMaxGap) {
+		return 0
 	}
-	dt := samples[i+1].Timestamp.Sub(samples[i].Timestamp).Seconds()
-	if dt <= 0 || dt > zonesMaxGap {
-		return 1.0
-	}
-	return dt
+	return samples[i+1].Timestamp.Sub(samples[i].Timestamp).Seconds()
 }
 
 func collectZoneSeries(samples []StreamSample) zoneSeries {
 	var z zoneSeries
 	for i, s := range samples {
 		dt := zoneSampleDt(samples, i)
+		if dt == 0 {
+			continue
+		}
 		hr := 0.0
 		if s.HeartRateBpm != nil && *s.HeartRateBpm > 0 {
 			hr = float64(*s.HeartRateBpm)
 			z.hrVals = append(z.hrVals, hr)
 			z.hrDts = append(z.hrDts, dt)
 		}
-		if s.PowerW != nil && *s.PowerW > 0 {
-			z.pwVals = append(z.pwVals, float64(*s.PowerW))
-			z.pwDts = append(z.pwDts, dt)
-			if hr > 0 {
-				z.dHRp = append(z.dHRp, hr)
-				z.dOutp = append(z.dOutp, float64(*s.PowerW))
-			}
-		}
+		z.addPowerSample(s.PowerW, hr, dt)
 		// Pace decoupling only counts genuinely moving samples (>1 m/s).
 		if hr > 0 && s.SpeedMps != nil && *s.SpeedMps > 1.0 {
 			z.dHRs = append(z.dHRs, hr)
@@ -146,4 +139,17 @@ func collectZoneSeries(samples []StreamSample) zoneSeries {
 		}
 	}
 	return z
+}
+
+func (z *zoneSeries) addPowerSample(power *int16, heartRate, seconds float64) {
+	if power == nil || *power < 0 {
+		return
+	}
+	watts := float64(*power)
+	z.pwVals = append(z.pwVals, watts)
+	z.pwDts = append(z.pwDts, seconds)
+	if heartRate > 0 && watts > 0 {
+		z.dHRp = append(z.dHRp, heartRate)
+		z.dOutp = append(z.dOutp, watts)
+	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -152,6 +153,11 @@ func (uc *IngestActivityFromWorker) Execute(ctx context.Context, in IngestInput)
 	if err := validateIngestInput(in); err != nil {
 		return IngestResult{}, err
 	}
+	if in.Stream != nil {
+		in.Payload.HasStream = slices.ContainsFunc(in.Stream, func(sample domain.StreamSample) bool {
+			return !sample.Timestamp.IsZero()
+		})
+	}
 	var result IngestResult
 	err := uc.tx.InTx(ctx, func(ctx context.Context) error {
 		if err := uc.prepareIngestWrite(ctx, in); err != nil {
@@ -194,6 +200,9 @@ func (uc *IngestActivityFromWorker) handleReimport(
 	}
 	updated := existing
 	updated.Parsed = in.Payload
+	if in.Stream == nil {
+		updated.Parsed.HasStream = existing.Parsed.HasStream
+	}
 	// An unknown gear lookup must not clear gear a previous import had.
 	if in.Payload.GearUnknown && in.Payload.GearExternalID == "" && existing.Parsed.GearExternalID != "" {
 		updated.Parsed.GearExternalID = existing.Parsed.GearExternalID
@@ -203,21 +212,13 @@ func (uc *IngestActivityFromWorker) handleReimport(
 	updated.SourceWorkerVersion = in.SourceWorkerVersion
 	updated.SourceWorkerPackage = in.SourceWorkerPackage
 	updated.SourceWorkerRelease = in.SourceWorkerRelease
-	updated.RawBlobID = in.RawBlobID
-	// Preserve existing blob metadata when a re-push doesn't supply it (e.g. a
-	// reparse that reuses the archived blob without re-stating its size/type).
-	if in.RawContentType != "" {
-		updated.RawContentType = in.RawContentType
-	}
-	if in.RawSizeBytes > 0 {
-		updated.RawSizeBytes = in.RawSizeBytes
-	}
+	applyReimportArchive(&updated, in)
 	updated.Status = domain.SourceStatusActive
 	updated.StatusReason = ""
 	updated.ReimportStatus = domain.ReimportStatusCurrent
 	updated.ReimportStatusReason = ""
-	if lat, lon, ok := firstGeoPoint(in.Stream); ok {
-		updated.StartLat, updated.StartLng = &lat, &lon
+	if in.Stream != nil {
+		updated.StartLat, updated.StartLng = sourceStart(in.Stream)
 	}
 	now := uc.now()
 	updated.LastReimportedAt = &now
@@ -243,6 +244,32 @@ func (uc *IngestActivityFromWorker) handleReimport(
 		Activity:   rec.Activity,
 	}
 	return nil
+}
+
+func applyReimportArchive(source *domain.ActivitySource, in IngestInput) {
+	if in.RawBlobID == "" {
+		return
+	}
+	if in.RawBlobID != source.RawBlobID {
+		source.RawBlobID = in.RawBlobID
+		source.RawContentType = in.RawContentType
+		source.RawSizeBytes = in.RawSizeBytes
+		return
+	}
+	if in.RawContentType != "" {
+		source.RawContentType = in.RawContentType
+	}
+	if in.RawSizeBytes > 0 {
+		source.RawSizeBytes = in.RawSizeBytes
+	}
+}
+
+func sourceStart(samples []domain.StreamSample) (*float64, *float64) {
+	lat, lon, ok := firstGeoPoint(samples)
+	if !ok {
+		return nil, nil
+	}
+	return &lat, &lon
 }
 
 func (uc *IngestActivityFromWorker) handleCreateNew(
@@ -275,6 +302,7 @@ func (uc *IngestActivityFromWorker) handleCreateNew(
 		applyGPSMovingTime(&merged, in.Stream)
 	}
 	if merged.Type == domain.ActivityTypeRide {
+		sanitizeCyclingMaxSpeed(&merged)
 		motion := domain.ValidateCyclingStream(in.Stream)
 		merged.Summary.DistanceM = domain.CyclingActivityDistance(in.Stream, motion, src.Parsed.Summary.DistanceM)
 		applyCyclingMaxSpeed(&merged, motion)
@@ -375,17 +403,19 @@ func (uc *IngestActivityFromWorker) buildSource(
 	}
 	// Denormalize the start coordinate from the stream's first GPS sample so the
 	// matcher can use it as a tiebreaker without reading the stream table.
-	if lat, lon, ok := firstGeoPoint(in.Stream); ok {
-		src.StartLat, src.StartLng = &lat, &lon
-	}
+	src.StartLat, src.StartLng = sourceStart(in.Stream)
 	return src
 }
 
 // firstGeoPoint returns the first sample carrying both latitude and longitude.
 func firstGeoPoint(samples []domain.StreamSample) (lat, lon float64, ok bool) {
 	for _, s := range samples {
-		if s.Latitude != nil && s.Longitude != nil {
-			return *s.Latitude, *s.Longitude, true
+		if s.Timestamp.IsZero() || s.Latitude == nil || s.Longitude == nil {
+			continue
+		}
+		if lat, lon := *s.Latitude, *s.Longitude; lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180 &&
+			(lat != 0 || lon != 0) {
+			return lat, lon, true
 		}
 	}
 	return 0, 0, false

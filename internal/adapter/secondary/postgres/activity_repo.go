@@ -281,9 +281,12 @@ const activitySaveSQL = `
 			tags = EXCLUDED.tags,
 			privacy = EXCLUDED.privacy,
 			provider_restricted = EXCLUDED.provider_restricted,
-			start_lat = CASE WHEN activities.provider_restricted = EXCLUDED.provider_restricted THEN activities.start_lat END,
-			start_lng = CASE WHEN activities.provider_restricted = EXCLUDED.provider_restricted THEN activities.start_lng END,
-			start_place = CASE WHEN activities.provider_restricted = EXCLUDED.provider_restricted THEN activities.start_place END,
+			start_lat = CASE WHEN activities.provider_restricted = EXCLUDED.provider_restricted
+				 AND activities.primary_stream_source_id IS NOT DISTINCT FROM EXCLUDED.primary_stream_source_id THEN activities.start_lat END,
+			start_lng = CASE WHEN activities.provider_restricted = EXCLUDED.provider_restricted
+				 AND activities.primary_stream_source_id IS NOT DISTINCT FROM EXCLUDED.primary_stream_source_id THEN activities.start_lng END,
+			start_place = CASE WHEN activities.provider_restricted = EXCLUDED.provider_restricted
+				 AND activities.primary_stream_source_id IS NOT DISTINCT FROM EXCLUDED.primary_stream_source_id THEN activities.start_place END,
 			-- created_at: never overwritten (preserves original creation time)
 			updated_at = now(),
 			deleted_at = EXCLUDED.deleted_at
@@ -1056,15 +1059,6 @@ func (r *ActivityRepo) ListActivitiesForUser(
 	return pgCollectRows(rows, scanActivityRow, "scan activity row", "iterate user activities")
 }
 
-func (r *ActivityRepo) HasHiddenTrainingStress(ctx context.Context, userID domain.UserID, before time.Time) (bool, error) {
-	var hidden bool
-	err := dbtx(ctx, r.pool).QueryRow(ctx, `SELECT EXISTS (
-		SELECT 1 FROM activities WHERE user_id = $1 AND deleted_at IS NULL
-		AND (hidden_by_admin OR provider_restricted) AND tss IS NOT NULL AND start_time < $2
-	)`, userID.UUID(), before).Scan(&hidden)
-	return hidden, err
-}
-
 // ListRecentActivitiesForUser returns the user's newest `limit` activities
 // ordered by start_time DESC, regardless of age (count-based pagination for
 // the feed). Soft-deleted rows excluded.
@@ -1114,7 +1108,7 @@ func (r *ActivityRepo) ActivityTotals(ctx context.Context, userID domain.UserID)
 func (r *ActivityRepo) ActivityYearStats(ctx context.Context, userID domain.UserID) ([]port.ActivityYearStat, error) {
 	db := dbtx(ctx, r.pool)
 	rows, err := db.Query(ctx,
-		`SELECT EXTRACT(YEAR FROM start_time)::int AS yr,
+		`SELECT EXTRACT(YEAR FROM start_time AT TIME ZONE 'UTC')::int AS yr,
 		        count(*),
 		        COALESCE(sum(distance_m), 0),
 		        COALESCE(sum(moving_duration_s), 0),
@@ -1700,8 +1694,8 @@ func (r *ActivityRepo) CyclingWeeks(ctx context.Context, userID domain.UserID, s
 func (r *ActivityRepo) ActivitySportTotals(ctx context.Context, userID domain.UserID) ([]port.ActivitySportTotals, error) {
 	rows, err := dbtx(ctx, r.pool).Query(ctx, `
 		SELECT type, count(*), COALESCE(sum(distance_m), 0), COALESCE(sum(moving_duration_s), 0),
-		       3.6 * sum(distance_m) FILTER (WHERE distance_m > 0 AND moving_duration_s > 0) /
-		       NULLIF(sum(moving_duration_s) FILTER (WHERE distance_m > 0 AND moving_duration_s > 0), 0)
+		       3.6 * sum(distance_m) FILTER (WHERE distance_m >= 0 AND distance_m < 'Infinity'::float8 AND moving_duration_s > 0 AND moving_duration_s <= elapsed_duration_s) /
+		       NULLIF(sum(moving_duration_s) FILTER (WHERE distance_m >= 0 AND distance_m < 'Infinity'::float8 AND moving_duration_s > 0 AND moving_duration_s <= elapsed_duration_s), 0)
 		FROM activities WHERE user_id = $1 AND deleted_at IS NULL`+communityReadSQL(ctx, "")+`
 		GROUP BY type ORDER BY count(*) DESC, type`, userID.UUID())
 	if err != nil {
@@ -1730,7 +1724,7 @@ func (r *ActivityRepo) TrainingStressDays(ctx context.Context, userID domain.Use
 				ELSE 'duration'
 			END AS coverage
 			FROM activities a
-			WHERE a.user_id = $1 AND a.deleted_at IS NULL AND a.start_time < $2`+communityReadSQL(ctx, "a.")+`
+			WHERE a.user_id = $1 AND a.deleted_at IS NULL AND a.type = 'ride' AND a.start_time < $2`+communityReadSQL(ctx, "a.")+`
 		)
 		SELECT to_char(day, 'YYYY-MM-DD'), COALESCE(sum(tss) FILTER (WHERE coverage <> 'missing'), 0),
 		       count(*) FILTER (WHERE coverage = 'imported'), count(*) FILTER (WHERE coverage = 'sensor'),

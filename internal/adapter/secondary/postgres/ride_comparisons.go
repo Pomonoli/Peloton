@@ -20,10 +20,10 @@ func (r *ActivityRepo) ListSpeedDistance(ctx context.Context, rider domain.UserI
 	conditions, args := activityFilterConds(rider, filter, "")
 	where := strings.Join(conditions, " AND ") + communityReadSQL(ctx, "")
 	if year > 0 {
-		// Match ActivityYearStats' database calendar, while leaving start_time
+		// Match ActivityYearStats' UTC calendar, while leaving start_time
 		// indexable and applying any independent from/to filters as well.
 		args = append(args, year)
-		where += fmt.Sprintf(" AND start_time >= make_timestamptz($%[1]d, 1, 1, 0, 0, 0) AND start_time < make_timestamptz($%[1]d + 1, 1, 1, 0, 0, 0)", len(args))
+		where += fmt.Sprintf(" AND start_time >= make_timestamptz($%[1]d, 1, 1, 0, 0, 0, 'UTC') AND start_time < make_timestamptz($%[1]d + 1, 1, 1, 0, 0, 0, 'UTC')", len(args))
 	}
 	rows, err := dbtx(ctx, r.pool).Query(ctx, `
 		SELECT id, title, start_time, distance_m, moving_duration_s

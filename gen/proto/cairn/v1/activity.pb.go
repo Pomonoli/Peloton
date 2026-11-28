@@ -2396,19 +2396,23 @@ type ActivityStream struct {
 	ResolutionHz float64 `protobuf:"fixed64,4,opt,name=resolution_hz,json=resolutionHz,proto3" json:"resolution_hz,omitempty"`
 	// Time series data — one entry per sample.
 	// time_s[i] is seconds since activity start.
-	TimeS         []float64 `protobuf:"fixed64,10,rep,packed,name=time_s,json=timeS,proto3" json:"time_s,omitempty"`
-	Latitude      []float64 `protobuf:"fixed64,11,rep,packed,name=latitude,proto3" json:"latitude,omitempty"`
-	Longitude     []float64 `protobuf:"fixed64,12,rep,packed,name=longitude,proto3" json:"longitude,omitempty"`
-	AltitudeM     []float64 `protobuf:"fixed64,13,rep,packed,name=altitude_m,json=altitudeM,proto3" json:"altitude_m,omitempty"`
-	DistanceM     []float64 `protobuf:"fixed64,14,rep,packed,name=distance_m,json=distanceM,proto3" json:"distance_m,omitempty"`
-	SpeedMps      []float64 `protobuf:"fixed64,15,rep,packed,name=speed_mps,json=speedMps,proto3" json:"speed_mps,omitempty"`
-	HeartRateBpm  []int32   `protobuf:"varint,16,rep,packed,name=heart_rate_bpm,json=heartRateBpm,proto3" json:"heart_rate_bpm,omitempty"`
-	PowerW        []int32   `protobuf:"varint,17,rep,packed,name=power_w,json=powerW,proto3" json:"power_w,omitempty"`
-	Cadence       []int32   `protobuf:"varint,18,rep,packed,name=cadence,proto3" json:"cadence,omitempty"`
-	TemperatureC  []float64 `protobuf:"fixed64,19,rep,packed,name=temperature_c,json=temperatureC,proto3" json:"temperature_c,omitempty"`
-	Grade         []float64 `protobuf:"fixed64,20,rep,packed,name=grade,proto3" json:"grade,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	TimeS        []float64 `protobuf:"fixed64,10,rep,packed,name=time_s,json=timeS,proto3" json:"time_s,omitempty"`
+	Latitude     []float64 `protobuf:"fixed64,11,rep,packed,name=latitude,proto3" json:"latitude,omitempty"`
+	Longitude    []float64 `protobuf:"fixed64,12,rep,packed,name=longitude,proto3" json:"longitude,omitempty"`
+	AltitudeM    []float64 `protobuf:"fixed64,13,rep,packed,name=altitude_m,json=altitudeM,proto3" json:"altitude_m,omitempty"`
+	DistanceM    []float64 `protobuf:"fixed64,14,rep,packed,name=distance_m,json=distanceM,proto3" json:"distance_m,omitempty"`
+	SpeedMps     []float64 `protobuf:"fixed64,15,rep,packed,name=speed_mps,json=speedMps,proto3" json:"speed_mps,omitempty"`
+	HeartRateBpm []int32   `protobuf:"varint,16,rep,packed,name=heart_rate_bpm,json=heartRateBpm,proto3" json:"heart_rate_bpm,omitempty"`
+	PowerW       []int32   `protobuf:"varint,17,rep,packed,name=power_w,json=powerW,proto3" json:"power_w,omitempty"`
+	Cadence      []int32   `protobuf:"varint,18,rep,packed,name=cadence,proto3" json:"cadence,omitempty"`
+	TemperatureC []float64 `protobuf:"fixed64,19,rep,packed,name=temperature_c,json=temperatureC,proto3" json:"temperature_c,omitempty"`
+	Grade        []float64 `protobuf:"fixed64,20,rep,packed,name=grade,proto3" json:"grade,omitempty"`
+	// Optional per-sample presence flags for integer sensors. Bit 0 is heart
+	// rate, bit 1 is power and bit 2 is cadence. A clear bit denotes a
+	// missing sample. With no flags, integer columns use their legacy format.
+	SensorPresence []byte `protobuf:"bytes,21,opt,name=sensor_presence,json=sensorPresence,proto3" json:"sensor_presence,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ActivityStream) Reset() {
@@ -2542,6 +2546,13 @@ func (x *ActivityStream) GetTemperatureC() []float64 {
 func (x *ActivityStream) GetGrade() []float64 {
 	if x != nil {
 		return x.Grade
+	}
+	return nil
+}
+
+func (x *ActivityStream) GetSensorPresence() []byte {
+	if x != nil {
+		return x.SensorPresence
 	}
 	return nil
 }
@@ -8212,7 +8223,7 @@ const file_cairn_v1_activity_proto_rawDesc = "" +
 	"\vstart_index\x18\x04 \x01(\x05R\n" +
 	"startIndex\x12\x1b\n" +
 	"\tend_index\x18\x05 \x01(\x05R\bendIndexB\r\n" +
-	"\v_distance_m\"\xfb\x03\n" +
+	"\v_distance_m\"\xa4\x04\n" +
 	"\x0eActivityStream\x12,\n" +
 	"\x12activity_source_id\x18\x01 \x01(\tR\x10activitySourceId\x123\n" +
 	"\bchannels\x18\x02 \x03(\x0e2\x17.cairn.v1.StreamChannelR\bchannels\x12!\n" +
@@ -8231,7 +8242,8 @@ const file_cairn_v1_activity_proto_rawDesc = "" +
 	"\apower_w\x18\x11 \x03(\x05R\x06powerW\x12\x18\n" +
 	"\acadence\x18\x12 \x03(\x05R\acadence\x12#\n" +
 	"\rtemperature_c\x18\x13 \x03(\x01R\ftemperatureC\x12\x14\n" +
-	"\x05grade\x18\x14 \x03(\x01R\x05grade\"\xef\x04\n" +
+	"\x05grade\x18\x14 \x03(\x01R\x05grade\x12'\n" +
+	"\x0fsensor_presence\x18\x15 \x01(\fR\x0esensorPresence\"\xef\x04\n" +
 	"\n" +
 	"BestEffort\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +

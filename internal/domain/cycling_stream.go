@@ -2,6 +2,7 @@ package domain
 
 import (
 	"math"
+	"slices"
 	"time"
 )
 
@@ -63,7 +64,7 @@ func validateCyclingStream(samples []StreamSample, maxGap float64) CyclingStream
 // separate pass keeps the GPS, odometer, and recording-boundary checks.
 func CyclingActivityDistance(samples []StreamSample, motion CyclingStream, sourceTotal *float64) *float64 {
 	validTotal := sourceTotal != nil && *sourceTotal >= 0 && !math.IsInf(*sourceTotal, 0)
-	if !motion.HasMotion || len(samples) < 2 {
+	if !motion.HasMotionIntervals() {
 		if validTotal {
 			return sourceTotal
 		}
@@ -90,6 +91,12 @@ func CyclingActivityDistance(samples []StreamSample, motion CyclingStream, sourc
 		break
 	}
 	return &distance
+}
+
+// HasMotionIntervals distinguishes a measured stop from a recording with
+// no continuous position, distance or speed measurements.
+func (s CyclingStream) HasMotionIntervals() bool {
+	return slices.ContainsFunc(s.Legs, func(leg CyclingLeg) bool { return leg.Valid && leg.HasMotion })
 }
 
 // A gap of several missing fixes breaks a dense recording. Allow more time

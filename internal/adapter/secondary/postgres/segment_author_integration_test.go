@@ -148,5 +148,10 @@ func TestSegmentEffortCandidatesPrefilter(t *testing.T) {
 	if len(cands) != 3 || cands[0].Effort.ActivityID != otherPrivate || cands[1].Effort.ActivityID != ownPrivate || cands[2].Effort.ActivityID != otherPublic {
 		t.Fatalf("prefilter: %+v", cands)
 	}
+	ranks, err := segs.ListEffortsForSegment(ctx, seg.ID, owner, port.LeaderboardScopeInstance, 1, 0)
+	if err != nil || len(ranks) != 1 || ranks[0].ActivityID != otherPrivate || ranks[0].InstanceRank != 1 ||
+		!ranks[0].IsInstanceRecord || domain.Deref(ranks[0].AvgSpeedMps) != seg.DistanceM/90 {
+		t.Fatalf("live leaderboard after moderation: %+v, %v", ranks, err)
+	}
 	_ = segs.DeleteSegment(ctx, seg.ID)
 }

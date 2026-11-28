@@ -1,6 +1,7 @@
 package besteffort
 
 import (
+	"sort"
 	"time"
 
 	"github.com/opencairn-org/cairn-core/internal/domain"
@@ -50,14 +51,59 @@ type cyclingEffortInput struct {
 }
 
 func (uc *ComputeBestEffortsForSource) cyclingSectionEfforts(e cyclingEffortInput, start time.Time, points []cyclingPoint, profile *downhillProfile, best []domain.BestEffort) {
+	moving := movingTimePoints(points)
+	var movingProfile *downhillProfile
+	if profile != nil {
+		copy := *profile
+		copy.points = moving
+		movingProfile = &copy
+	}
 	for i, w := range e.windows {
-		effort, ok := uc.cyclingMotionEffort(e.act, e.src, start, points, w, e.now, profile)
+		var effort domain.BestEffort
+		var ok bool
+		if w.Kind == domain.BestEffortWindowDistance {
+			effort, ok = uc.cyclingMotionEffort(e.act, e.src, start, moving, w, e.now, movingProfile)
+			if ok {
+				offset := elapsedTimeAt(points, moving, effort.Timestamp.Sub(start).Seconds())
+				effort.Timestamp = start.Add(time.Duration(offset * float64(time.Second)))
+			}
+		} else {
+			effort, ok = uc.cyclingMotionEffort(e.act, e.src, start, points, w, e.now, profile)
+		}
 		if ok && betterCyclingEffort(effort, best[i]) {
 			effort.DownhillExcluded = profile != nil
 			effort.StartOffset = int(effort.Timestamp.Sub(e.origin).Seconds())
 			best[i] = effort
 		}
 	}
+}
+
+// Distance records use moving time within validated sections. Keep the
+// parallel elapsed clock so a winning effort points to the original sample.
+func movingTimePoints(points []cyclingPoint) []cyclingPoint {
+	moving := make([]cyclingPoint, len(points))
+	for i := 1; i < len(points); i++ {
+		seconds := moving[i-1].seconds
+		if points[i].metres > points[i-1].metres {
+			seconds += points[i].seconds - points[i-1].seconds
+		}
+		moving[i] = cyclingPoint{seconds, points[i].metres}
+	}
+	return moving
+}
+
+func elapsedTimeAt(elapsed, moving []cyclingPoint, offset float64) float64 {
+	// A start on a stopped interval belongs to the first moving leg
+	// after it. Allow for nanosecond truncation when storing the offset.
+	next := sort.Search(len(moving), func(i int) bool { return moving[i].seconds > offset+1e-9 })
+	switch next {
+	case 0:
+		return elapsed[0].seconds
+	case len(moving):
+		return elapsed[len(elapsed)-1].seconds
+	}
+	a, b := moving[next-1].seconds, moving[next].seconds
+	return interpolate(elapsed[next-1].seconds, elapsed[next].seconds, max(0, (offset-a)/(b-a)))
 }
 
 func (uc *ComputeBestEffortsForSource) cyclingVerifiedEfforts(e cyclingEffortInput, samples []domain.StreamSample, legs []domain.CyclingLeg, points []cyclingPoint, best []domain.BestEffort) {

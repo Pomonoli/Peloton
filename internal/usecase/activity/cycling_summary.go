@@ -63,6 +63,7 @@ func applyCyclingSummary(load summaryStreamReader, act *domain.Activity, sources
 	if act.Type != domain.ActivityTypeRide {
 		return nil
 	}
+	sanitizeCyclingMaxSpeed(act)
 	distanceSource, hasDistanceSource := act.MergeProvenance.Winner(domain.FieldGroupDistance)
 	speedSource, hasSpeedSource := act.MergeProvenance.Winner(domain.FieldGroupSpeed)
 	if act.PrimaryStreamSourceID != nil {
@@ -114,12 +115,16 @@ func newSummaryStreamReader(ctx context.Context, streams port.StreamRepo) summar
 	}
 }
 
+func sanitizeCyclingMaxSpeed(act *domain.Activity) {
+	if speed := act.Summary.MaxSpeedMps; speed != nil && !(*speed >= 0 && *speed <= domain.CyclingMaxSpeedMps) {
+		act.Summary.MaxSpeedMps = nil
+	}
+}
+
 func applyCyclingMaxSpeed(act *domain.Activity, motion domain.CyclingStream) {
-	if !motion.HasMotion {
+	if !motion.HasMotionIntervals() {
 		return
 	}
-	_, seconds, peak := motion.SpeedSummary()
-	if seconds > 0 {
-		act.Summary.MaxSpeedMps = &peak
-	}
+	_, _, peak := motion.SpeedSummary()
+	act.Summary.MaxSpeedMps = &peak
 }

@@ -141,7 +141,7 @@ func (r *SegmentRepo) ListSegmentEffortsFiltered(ctx context.Context, segmentID 
 	if q.FastestFirst || q.BestPerUser {
 		order = fastestOrder
 	}
-	columns := prefixedColumns(segmentEffortColumns, "e.") + ", COALESCE(NULLIF(u.display_name, ''), u.username::text) AS display_name, COALESCE(u.avatar_url, '') AS avatar_url"
+	columns := segmentEffortReadColumns + ", COALESCE(NULLIF(u.display_name, ''), u.username::text) AS display_name, COALESCE(u.avatar_url, '') AS avatar_url"
 	from := ` FROM segment_efforts e
 		   JOIN activities a ON a.id = e.activity_id
 		   JOIN segments s ON s.id = e.segment_id

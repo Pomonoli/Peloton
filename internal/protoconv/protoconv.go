@@ -257,8 +257,8 @@ const MaxStreamSamples = 1 << 22
 // carries time_s = seconds-since-start; the domain stores absolute time).
 //
 // A channel whose column is empty was not recorded (all-nil). Within a
-// recorded float channel, NaN marks a per-sample gap (→ nil pointer); int
-// channels are dense (0 is a real value, e.g. coasting power).
+// recorded float channel, NaN marks a per-sample gap. Integer channels
+// use the optional sensor presence flags, or legacy dense values.
 func ActivityStreamSamplesFromProto(s *cairnv1.ActivityStream, start time.Time) []domain.StreamSample {
 	if s == nil || s.GetSampleCount() <= 0 {
 		return nil
@@ -285,14 +285,46 @@ func ActivityStreamSamplesFromProto(s *cairnv1.ActivityStream, start time.Time) 
 		smp.AltitudeM = f64At(s.AltitudeM, i)
 		smp.DistanceM = f64At(s.DistanceM, i)
 		smp.SpeedMps = f64At(s.SpeedMps, i)
-		smp.HeartRateBpm = i32At16(s.HeartRateBpm, i)
-		smp.PowerW = i32At16(s.PowerW, i)
-		smp.Cadence = i32At16(s.Cadence, i)
+		flags := sensorFlagsAt(s.SensorPresence, i)
+		smp.HeartRateBpm = sensorAt(s.HeartRateBpm, i, flags&sensorHeartRate != 0)
+		smp.PowerW = sensorAt(s.PowerW, i, flags&sensorPower != 0)
+		smp.Cadence = sensorAt(s.Cadence, i, flags&sensorCadence != 0)
 		smp.TemperatureC = f64At32(s.TemperatureC, i)
 		smp.Grade = f64At32(s.Grade, i)
 		samples[i] = smp
 	}
 	return samples
+}
+
+const (
+	sensorHeartRate byte = 1 << iota
+	sensorPower
+	sensorCadence
+)
+
+// SensorPresence builds one sample's integer sensor flags.
+func SensorPresence(heartRate, power, cadence bool) byte {
+	var flags byte
+	if heartRate {
+		flags |= sensorHeartRate
+	}
+	if power {
+		flags |= sensorPower
+	}
+	if cadence {
+		flags |= sensorCadence
+	}
+	return flags
+}
+
+func sensorFlagsAt(flags []byte, i int) byte {
+	if len(flags) == 0 {
+		return sensorHeartRate | sensorPower | sensorCadence
+	}
+	if i >= len(flags) {
+		return 0
+	}
+	return flags[i]
 }
 
 // ---- small helpers ----
@@ -323,10 +355,9 @@ func f64At32(col []float64, i int) *float32 {
 	return &v
 }
 
-// i32At16 narrows an int32 column value to *int16 (dense channel: every
-// in-range index has a value).
-func i32At16(col []int32, i int) *int16 {
-	if i >= len(col) {
+// sensorAt narrows a present int32 sample to *int16.
+func sensorAt(col []int32, i int, present bool) *int16 {
+	if !present || i >= len(col) {
 		return nil
 	}
 	v := int16(min(max(col[i], math.MinInt16), math.MaxInt16))

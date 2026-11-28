@@ -23,7 +23,9 @@ func finishFIT(b *activityBuilder, file *fit.ActivityFile) (*cairnv1.ActivitySou
 		return nil, nil, false, err
 	}
 	start, end, elapsed := p.GetStartTime().AsTime(), p.GetEndTime().AsTime(), p.GetElapsedDuration().AsDuration()
-	fillFITSessionDistance(p, file)
+	if len(file.Sessions) == 1 {
+		applyFITSession(p, file.Sessions[0])
+	}
 	if len(windows) > 0 && (windows[0].Start.Before(start) || windows[len(windows)-1].End.After(end)) {
 		windows, timer = nil, 0
 	}
@@ -40,15 +42,6 @@ func finishFIT(b *activityBuilder, file *fit.ActivityFile) (*cairnv1.ActivitySou
 	moving := fitMovingTime(p.GetType(), st, start, windows, timer, elapsed)
 	p.MovingDuration = durationpb.New(moving)
 	return p, st, true, nil
-}
-
-func fillFITSessionDistance(p *cairnv1.ActivitySourcePayload, file *fit.ActivityFile) {
-	if p.Summary.DistanceM == nil && len(file.Sessions) == 1 {
-		distance := file.Sessions[0].GetTotalDistanceScaled()
-		if distance >= 0 {
-			p.Summary.DistanceM = &distance
-		}
-	}
 }
 
 func fitMovingTime(typ cairnv1.ActivityType, st *cairnv1.ActivityStream, start time.Time, windows []domain.RecordingInterval, timer, elapsed time.Duration) time.Duration {

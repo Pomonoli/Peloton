@@ -375,13 +375,18 @@ func (r *StreamRepo) DeleteStream(ctx context.Context, sourceID domain.SourceID)
 func (r *StreamRepo) RefreshAggregates(ctx context.Context, sourceID domain.SourceID) error {
 	var minTS, maxTS *time.Time
 	err := r.pool.QueryRow(ctx,
-		`SELECT min(ts), max(ts) FROM activity_streams WHERE activity_source_id = $1`,
-		sourceID.UUID()).Scan(&minTS, &maxTS)
+		`SELECT min(first), max(last) FROM (
+			SELECT min(ts) AS first, max(ts) AS last FROM activity_streams WHERE activity_source_id = $1
+			UNION ALL
+			SELECT min(bucket), max(bucket) FROM activity_streams_5s WHERE activity_source_id = $1
+			UNION ALL
+			SELECT min(bucket), max(bucket) FROM activity_streams_30s WHERE activity_source_id = $1
+		) bounds`, sourceID.UUID()).Scan(&minTS, &maxTS)
 	if err != nil {
 		return fmt.Errorf("stream range for %s: %w", sourceID, err)
 	}
 	if minTS == nil || maxTS == nil {
-		return nil // no stream samples
+		return nil // no raw or previously materialized samples
 	}
 	// Pad past the bounds so the (exclusive) end and bucket alignment cover the
 	// first/last samples. Timestamps are server-side → safe to format literally.

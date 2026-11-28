@@ -35,3 +35,21 @@ In Social → Head-to-Head → Shared, choose two riders to compare their outdoo
 Crossed Paths shows brief GPS-detected encounters within about 30 m between riders who were both moving on separate rides. It can include riders moving in opposite directions. An encounter is a geographical inference from recordings. Select any of the three totals for details, activity links, and encounter maps. The date filter uses the beginning of each shared ride and the time of each encounter, with both calendar dates included in UTC.
 
 Shared applies member activity visibility and geographic privacy zones before publishing results. It compares overlapping ride windows and interpolates inside validated recording intervals. Existing rides are evaluated from their stored GPS on first use and their results, including empty matches, are cached. A recording replacement, a different primary source, or a privacy zone edit invalidates the corresponding cache entry. Deleted or newly restricted activities are filtered out when the comparison is read.
+
+## Activity measurements and training load
+
+Cycling distance, moving time and elapsed time use metres and seconds internally. Average moving speed is distance divided by positive moving time. A known zero distance with positive moving time gives zero speed. A cycling recording contributes distance and peak speed through validated intervals. When no usable interval exists, Peloton uses the available valid source total. A recording with neither measurement leaves distance unknown. Sport average speed weights rides by moving time and uses activities with both a valid distance and a valid moving duration.
+
+FIT imports keep valid device session measurements when present, including normalized power, ascent, descent, calories and recorded training stress. Local file summaries use the readings on both ends of continuous intervals to calculate time-weighted heart rate, power and cadence. Elevation totals omit gaps, reject abrupt changes above 8 m/s and count trends after a 3 m change. Sensor charts preserve recorded zero watts and cadence while leaving missing readings as gaps. Historical streams encoded without sensor presence may contain zeros inserted by older imports.
+
+Training analysis uses cycling activities and UTC calendar days. A valid imported training score takes precedence, including a score of zero. Otherwise Peloton uses moving time and chooses the first available positive signal in this order. Normalized power uses historical FTP. Average power uses 105% of the measured value and historical FTP. Average heart rate uses historical threshold heart rate. Rides with moving time alone use 0.70 intensity. The defaults are 220 W and 168 bpm when the corresponding threshold is unavailable. Estimated Power from the activity page remains separate.
+
+A day's scores are summed before applying the 42-day fitness and 7-day fatigue recurrences. Form is fitness minus fatigue. Days without a score decay both curves. The selected range clips the displayed dates while retaining the influence of earlier eligible rides. Member views omit moderated and provider-restricted rides. Zone totals use each reading until the next continuous sample, up to 10 seconds, and include measured coasting in the lowest power zone.
+
+## Records and calendar timing
+
+Cycling distance records use moving time within continuous validated sections. A recorded stop adds no moving seconds, and a recording gap breaks the effort. Fixed-duration speed and sensor records use elapsed windows. The activity link uses the effort's original recording time.
+
+Yearly statistics and Speed vs Distance use UTC calendar boundaries. A ride crossing midnight belongs to the day on which it started. Weekly cycling history uses Monday 00:00 UTC as the start of the week.
+
+A locally timed segment's average speed uses the segment distance divided by the elapsed time between its matched endpoints. The catalog matcher uses the nearest original endpoint samples, so sparse recordings limit timing precision. Community rankings exclude moderated and provider-restricted activities.

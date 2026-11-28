@@ -119,3 +119,25 @@ func TestShortFlatCyclingWindowCanBeVerified(t *testing.T) {
 		t.Fatalf("short descent passed the filter: %+v", got)
 	}
 }
+
+func TestReferenceCyclingDistanceUsesMovingTime(t *testing.T) {
+	start := time.Unix(1700000000, 0)
+	var samples []domain.StreamSample
+	for i := range 51 {
+		distance := 6 * float64(min(i, 15)+max(0, i-35))
+		samples = append(samples, domain.StreamSample{
+			Timestamp: start.Add(time.Duration(i) * time.Second), DistanceM: &distance,
+		})
+	}
+	windows := []windowSpec{
+		{domain.BestEffortMetricPace, domain.BestEffortWindowDistance, 150},
+		{domain.BestEffortMetricSpeed, domain.BestEffortWindowDuration, 40},
+	}
+	uc := NewComputeBestEffortsForSource(nil, nil, nil, nil, nil, nil)
+	got := uc.computeAll(domain.Activity{Type: domain.ActivityTypeRide, StartTime: start}, domain.ActivitySource{}, samples, windows)
+	// 150 m takes 25 moving seconds at 6 m/s. Every 40-second
+	// elapsed window includes the entire 20-second stop.
+	if len(got) != 2 || got[0].DurationS != 25 || got[1].DurationS != 40 || got[1].AchievedValue != 3 {
+		t.Fatalf("want 25 moving seconds for 150 m and 3 m/s over 40 elapsed seconds, got %+v", got)
+	}
+}

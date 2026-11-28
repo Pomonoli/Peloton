@@ -81,3 +81,45 @@ func TestParseFITTimer(t *testing.T) {
 		})
 	}
 }
+
+func TestReferenceFITSessionMeasurements(t *testing.T) {
+	start := time.Date(2026, 3, 29, 0, 59, 30, 0, time.UTC)
+	f, err := fit.NewFile(fit.FileTypeActivity, fit.NewHeader(fit.V20, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.FileId.Type, f.FileId.TimeCreated = fit.FileTypeActivity, start
+	file, err := f.Activity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := fit.NewSessionMsg()
+	s.Sport, s.SubSport = fit.SportCycling, fit.SubSportVirtualActivity
+	s.StartTime, s.Timestamp = start, start.Add(time.Minute)
+	s.TotalElapsedTime, s.TotalTimerTime = 60_000, 58_000
+	s.TotalDistance, s.MaxSpeed = 32_500, 8_500 // 1/100 m, 1/1000 m/s.
+	s.AvgHeartRate, s.MaxHeartRate = 140, 155
+	s.AvgPower, s.MaxPower, s.NormalizedPower = 184, 260, 220
+	s.AvgCadence, s.MaxCadence = 84, 97
+	s.TotalAscent, s.TotalDescent, s.TotalCalories = 50, 14, 42
+	s.TrainingStressScore, s.IntensityFactor = 125, 850
+	file.Sessions = append(file.Sessions, s)
+	var raw bytes.Buffer
+	if err := fit.Encode(&raw, f, binary.LittleEndian); err != nil {
+		t.Fatal(err)
+	}
+	payload, _, err := Parse("trainer.fit", raw.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := payload.Summary
+	if !payload.IsVirtual || payload.MovingDuration.AsDuration() != 58*time.Second ||
+		got.GetDistanceM() != 325 || got.GetMaxSpeedMps() != 8.5 ||
+		got.GetAvgHeartRateBpm() != 140 || got.GetMaxHeartRateBpm() != 155 ||
+		got.GetAvgPowerW() != 184 || got.GetMaxPowerW() != 260 || got.GetNormalizedPowerW() != 220 ||
+		got.GetAvgCadence() != 84 || got.GetMaxCadence() != 97 ||
+		got.GetElevationGainM() != 50 || got.GetElevationLossM() != 14 || got.GetCaloriesKcal() != 42 ||
+		got.GetTss() != 12.5 || got.GetIntensityFactor() != 0.85 {
+		t.Fatalf("FIT session measurements = %v", payload)
+	}
+}

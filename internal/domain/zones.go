@@ -5,7 +5,7 @@ package domain
 // Zones are defined as fractions of a personal reference value (LTHR, max HR,
 // or FTP) resolved from the athlete profile at the activity's date. Bucketing
 // is time-weighted: each stream sample contributes the seconds until the next
-// sample (clamped, so pauses don't inflate a zone).
+// sample within a continuous recording interval.
 
 // ZoneBand is one zone, expressed as a fraction of the reference value.
 // HighPct == 0 means the band is open-ended at the top.
@@ -110,7 +110,7 @@ func BucketSeconds(bands []ZoneBand, reference float64, vals, dts []float64) []f
 		if i >= len(dts) {
 			break
 		}
-		if v <= 0 {
+		if !(v >= 0) {
 			continue
 		}
 		ratio := v / reference

@@ -16,7 +16,11 @@ func estimateTrainingStress(ctx context.Context, act *domain.Activity, athlete p
 	if domain.ValidTrainingStress(act.Summary.TSS) {
 		return nil
 	}
-	act.Summary.TSS = nil
+	act.Summary.TSS, act.Summary.IntensityFactor = nil, nil
+	delete(act.MergeProvenance, domain.FieldGroupTrainingLoad)
+	if act.Type != domain.ActivityTypeRide {
+		return nil
+	}
 	// The canonical activity stores moving duration in whole seconds.
 	moving := act.MovingDuration.Truncate(time.Second)
 	if moving <= 0 {
@@ -33,7 +37,6 @@ func estimateTrainingStress(ctx context.Context, act *domain.Activity, athlete p
 	score, intensity, _ := domain.EstimateTSS(act.Summary, moving, thresholds)
 	act.Summary.TSS = &score
 	act.Summary.IntensityFactor = &intensity
-	delete(act.MergeProvenance, domain.FieldGroupTrainingLoad)
 	return nil
 }
 
@@ -100,7 +103,7 @@ func (uc *RecomputeActivityFromSources) RepairTrainingStress(ctx context.Context
 	next, _ := act.MergeProvenance.Winner(domain.FieldGroupTrainingLoad)
 	changed := winner != next || !sameMetric(before.TSS, act.Summary.TSS) ||
 		!sameMetric(before.IntensityFactor, act.Summary.IntensityFactor)
-	missing := !domain.ValidTrainingStress(act.Summary.TSS)
+	missing := act.Type == domain.ActivityTypeRide && !domain.ValidTrainingStress(act.Summary.TSS)
 	result := TrainingStressRepairResult{Changed: changed, Missing: missing,
 		MissingWithDuration: missing && act.MovingDuration >= time.Second}
 	if changed {

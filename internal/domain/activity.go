@@ -126,7 +126,7 @@ type ActivitySummary struct {
 // ActivityAverageSpeed returns the whole-activity average in metres per
 // second. Segment and best-effort speeds use their own elapsed intervals.
 func ActivityAverageSpeed(distance *float64, moving time.Duration) *float64 {
-	if distance == nil || !(*distance > 0) || math.IsInf(*distance, 0) || moving <= 0 {
+	if distance == nil || !(*distance >= 0) || math.IsInf(*distance, 0) || moving <= 0 {
 		return nil
 	}
 	return new(*distance / moving.Seconds())
