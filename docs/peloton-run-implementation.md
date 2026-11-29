@@ -23,12 +23,20 @@ FIT session and sub-sport metadata, TCX sport labels, and recognized GPX track l
 
 | Measurement | Definition |
 | --- | --- |
-| Moving pace | Moving seconds divided by distance in kilometres. Periods pool eligible time and distance before division. Zero distance or zero moving time gives an unavailable pace. Running displays distance in metres or kilometres and pace in minutes per kilometre. |
+| Moving pace | Moving seconds divided by distance in kilometres. Periods pool eligible time and distance before division. Whole-activity pace uses positive, finite distance and positive moving time within elapsed time, up to 12.5 m/s. An unavailable pace does not remove the activity from counts, distance or time totals, or Favorite Routes. Running displays distance in metres or kilometres and pace in minutes per kilometre. |
 | Valid running motion | Consecutive valid samples must agree with recorded continuity and remain within 12.5 m/s. Outdoor recordings validate GPS and check odometer advances against displacement. Indoor recordings may use a footpod, treadmill odometer or measured speed. Running motion estimates require at least 70% observed coverage. |
 | Best pace and distance efforts | Best pace in the activity summary uses the fastest valid measured interval. Distance records interpolate exact endpoints on the elapsed clock. Stops count and recording gaps split effort windows. Running distances include 400 m, 1 km, 1 international mile, 3 km, 5 km, 10 km, 15 km, half marathon, 30 km, and marathon. The integer category IDs 1609 and 21097 represent 1,609.344 m and 21,097.5 m. Lower elapsed time or pace wins. |
 | Heart rate and power | Running time in zone uses only dated running heart-rate thresholds. FIT running cadence converts strides per minute to steps per minute. Source power marked as estimated is omitted from the derived running power channel. Unknown Strava running power provenance is also excluded. Cycling estimated-power calculations apply only to rides. |
 | Training load | A usable imported running score takes precedence. Otherwise, with a dated running threshold HR, the estimate is `100 × moving hours × min(avg HR / threshold HR, 1.2)²`. A valid 30-minute run at 135 bpm against a 180 bpm threshold yields 28.125 points. With usable distance and moving time but insufficient heart-rate inputs, the duration estimate uses moving minutes. Insufficient measurements leave the score unavailable. Average HR represents a whole-session estimate. The interface separates imported, HR-based, duration-based, and unavailable coverage. Fitness and fatigue use the existing 42-day and 7-day recurrences on running-only history. |
 | Segments and routes | Native running segments use validated recording sections, directed matching, a default 12 m corridor and 15 m endpoint radii. Leaderboards rank elapsed time. Running Favorite Routes use a 20 m overlap corridor and the existing 80% eligibility ratio. The catalog requires at least two qualifying activities from one member. Route IDs, filtering, recent completions, and GPX exports are sport-specific. |
+
+## Activity filters and review
+
+Activities and Heatmap use UTC calendar days. The selected end day is inclusive, and requests and existing links retain the exclusive following boundary. Activity timestamps still display in local time. Range filters store physical thresholds in SI separately for each sport and display them in the selected units. If an older saved filter did not record its unit system, its distance, elevation and speed bounds are cleared. Date, gear, sort, duration, heart rate and power settings are retained.
+
+Borrowed tracks remain available for viewing on activities. Record, Head-to-Head and local segment ranking reads require an independent eligible source, so historical copied efforts are filtered immediately without moving or deleting stored activities. Newly copied tracks do not generate competitive efforts.
+
+The Review queue reloads after a merge. A disposable PostgreSQL fixture linking three activities reproduced an obsolete suggestion: the server reattached the third activity’s suggestion to the surviving first activity, while attempting to keep it separate from the dissolved second activity returned 404.
 
 ## Upgrade and operations
 

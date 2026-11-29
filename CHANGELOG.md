@@ -16,6 +16,11 @@ inherited Cairn release history.
 ### Fixed
 
 - Keep the selected sport when opening another member's profile, following internal redirects, or returning from sign-in.
+- Exclude copied recordings from record and segment rankings while keeping borrowed routes available on activities.
+- Apply the same running pace eligibility to activity summaries, Stats and Favorite Routes.
+- Preserve physical filter bounds when changing units, include the selected end day in calendar filters, and omit cleared numeric bounds.
+- Preserve Cycling unit preferences when saving Run settings, keep calendar-only dates stable across timezones, and show gear compatible with the sport selected in activity forms.
+- Refresh duplicate suggestions after a merge and use running terminology and pace units on sport-specific surfaces.
 
 ## [1.0.0]
 
