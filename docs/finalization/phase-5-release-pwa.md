@@ -1,8 +1,8 @@
 # Peloton v1.0.0 Phase 5 release and PWA audit
 
-**RELEASE READY — PUBLICATION PENDING.**
+**PASS WITH LIMITATIONS.** Peloton `v1.0.0` is published. Physical-device checks, live provider checks and the owner's production deployment remain manual.
 
-Audited on 29 November 2026. The release candidate is `eeb1ebd8ceb553c01bf8bfd516b50b390671b36d`. Work began at `3dff467317b0c7b3494a18048e01532e7c54b4d0` on `Pomonoli/Peloton` main. Phase 5 preserves schema 93, existing accounts and archives, Garmin and Strava integration contracts, member visibility, geographic privacy, and the eligibility of regular riders with administrative permissions. [Finalization sign-off](release-signoff.md)
+Audited on 29 November 2026. The release candidate is `ba7297258588be125ecfd613b105735013f0efd5`. Work began at `3dff467317b0c7b3494a18048e01532e7c54b4d0` on `Pomonoli/Peloton` main. Phase 5 preserves schema 93, existing accounts and archives, Garmin and Strava integration contracts, member visibility, geographic privacy, and the eligibility of regular riders with administrative permissions. [Finalization sign-off](release-signoff.md)
 
 ## Branding and installation
 
@@ -21,7 +21,7 @@ Audited on 29 November 2026. The release candidate is `eeb1ebd8ceb553c01bf8bfd51
 
 A clean version-tagged checkout supplies the SemVer tag, full commit and commit time. Untagged builds use a development version tied to the commit. Tracked working-tree changes add a dirty suffix. The documented local and CI Docker builds use the same metadata inputs. The `cairn version` command, OCI labels, `/api/version` and Settings describe the same application build. The SvelteKit version document identifies the embedded frontend build.
 
-Pull requests and main run the repository quality gate, unsuppressed Go lint and the six Chromium regressions. For an annotated version tag on main, the release workflow builds a single linux/amd64 OCI archive with BuildKit provenance and an SBOM. It loads, verifies and smoke-tests the archived image against disposable services before handing the archive to the publishing job. That job checks the same registry digest, signs it with cosign, checks GitHub provenance and attaches a separate SPDX SBOM to the GitHub release. Version and full-commit tags point to the image in `ghcr.io/pomonoli/peloton`. The verification commands use the digest. The publishing job checks for an existing GitHub release before writing any registry tags. The first-release Protobuf check treats GitHub’s all-zero before SHA as an absent baseline and compares with a real source commit. An isolated first-tag test verified that path.
+Pull requests and main run the repository quality gate, unsuppressed Go lint and the six Chromium regressions. The release workflow accepts an unsigned annotated version tag whose commit is on main. It checks the tag against the build metadata and requires matching changelog notes. It builds a single linux/amd64 OCI archive with BuildKit provenance and an SPDX SBOM, then verifies and smoke-tests that archive against disposable services. The publishing job checks for an existing release, copies the validated archive to the registry, compares the registry digest, signs and verifies the image with cosign, and verifies GitHub provenance. It attaches a separate SPDX SBOM to the GitHub release. The first-release Protobuf check treats GitHub’s all-zero before SHA as an absent baseline and compares with a real source commit. An isolated first-tag test verified that path.
 
 The build-base workflow checks the inherited recipe without publishing. The core and CI use the verified public upstream build-base digest `sha256:2dbbf47ed13d89ec27f8e7dd75322a926d7995727a1890dd42feff986bf9bab7`. CodeQL retains its Go, JavaScript and TypeScript, and Actions analysis. The workflow passed static validation. GitHub returned HTTP 404 when the CodeQL workflow was queried by path. Hosted CodeQL and Dependabot alert results could not be verified in this session.
 
@@ -37,15 +37,16 @@ Validation used Go 1.27.4, Node 26.13.1 for the local quality gate, Chromium 156
 
 | Gate | Verified result |
 | --- | --- |
-| `make check` | Passed with PostgreSQL-backed integration tests and the existing coverage thresholds. It ran protobuf generation, compatibility and lint, Go format and vet, web checks, race tests, audits and builds. Fleetlint reported zero errors and its existing architecture warning. |
+| `make release V=v1.0.0` | Passed `make check` on the tagged commit with a disposable PostgreSQL instance and the first-tag Protobuf baseline input. It ran protobuf generation, compatibility and lint, Go format and vet, web checks, race tests, audits and builds. Fleetlint reported zero errors and its existing architecture warning. |
 | Go and PostgreSQL | The Go unit suite ran with the race detector and shuffled test order. PostgreSQL integration and coverage passed at 73.8% against the 57% minimum. A separate repository-wide lint run with both reporting caps disabled found zero issues. |
 | Frontend | 294 Vitest tests passed. Svelte reported zero errors and warnings. Coverage was 98.06% statements, 95.32% branches, 98.00% functions and 98.76% lines. |
-| Hosted quality check | The hosted check job passed `make check`, uncapped Go lint and all six browser suites on `317ff1f`, before the Makefile-only first-tag fix. The final candidate passed the complete local gate with the all-zero Protobuf baseline input. The separately dispatched mutation job passed as well. [Hosted check](https://github.com/Pomonoli/Peloton/actions/runs/46219704104/job/141211453555) |
-| Browser regressions | All six suites passed against the final candidate static bundle in pinned Chromium 151. Covered Head-to-Head, Heatmap and Territory, responsive Peloton views, segment detail, recorded routes and the planner, and ride comparisons. |
-| Signing, permissions and workflow checks | `actionlint` and shell parsing passed. A local BuildKit OCI archive test verified provenance index selection and runtime loading. The tag gate requires an annotated Git tag. Image signing and provenance verification remain release gates. |
+| Hosted quality check | The tagged commit passed `make check` using the pinned PostgreSQL service, uncapped Go lint and all six Chromium suites. The domain mutation suite also passed. [Hosted check](https://github.com/Pomonoli/Peloton/actions/runs/46231431100/job/141247898039) · [Mutation suite](https://github.com/Pomonoli/Peloton/actions/runs/46231431100/job/141247898200) |
+| Browser regressions | All six suites passed locally on the tagged source in pinned Chromium 151. Covered Head-to-Head, Heatmap and Territory, responsive Peloton views, segment detail, recorded routes and the planner, and ride comparisons. |
+| Release policy and workflow checks | `actionlint` and shell parsing passed. The release-source step rejected a lightweight tag and accepted the unsigned annotated tag with the correct commit and changelog. A local BuildKit OCI archive probe verified lookup of the versioned index and its SLSA and SPDX predicate layers. |
 | Security and dependencies | Govulncheck and npm reported zero vulnerabilities. Go and npm license checks, module tidiness, dependency usage and the redacted Gitleaks Git-history scan passed. |
-| Production image | Built and started as UID/GID 65532 on linux/amd64. Liveness and readiness passed with PostgreSQL, JetStream and Silo. The fresh database reached schema 93. CLI, OCI labels, API and Settings agreed on version and commit. Local image ID `sha256:92a5fbb2e6042d8995798f010e004beb4c2e2989791e34ed0b706434fbdaf26d`. |
-| Install, updates and connectivity | Chromium verified manifest MIME type, icon dimensions and maskable artwork, installation and launch, offline reload and retry, version and cache headers, and sign-out. A fixture with an unavailable route chunk exercised SvelteKit’s stale-build recovery. Replacing two running images preserved a signed-in deep link and an unsaved form until the user reloaded. |
+| Local production build | Built from the tagged source and ran as UID/GID 65532 on linux/amd64. Liveness and readiness passed with PostgreSQL, JetStream and Silo. The fresh database reached schema 93. CLI, OCI labels, API and Settings agreed on the release version and commit. Local image ID `sha256:87675e666c58f558b168bec3e55c3565042c6f65f0b0beabafb317e679adc938`. |
+| Published production image | The hosted job verified the imported image config against the OCI archive, matched its BuildKit provenance to the tagged commit, and checked non-root execution, version metadata, readiness and the Chromium PWA suite against the pinned disposable services. The publishing job used that archive. [Hosted image validation](https://github.com/Pomonoli/Peloton/actions/runs/46231431100/job/141251494740) |
+| Install, updates and connectivity | Chromium verified manifest MIME type, icon dimensions and maskable artwork, installation and launch, offline reload and retry, version and cache headers, and sign-out on the tagged build. A fixture with an unavailable route chunk exercised SvelteKit’s stale-build recovery. During the earlier Phase 5 update test, replacing two running images preserved a signed-in deep link and an unsaved form until reload. |
 
 ### Production assets
 
@@ -68,30 +69,19 @@ Read-only checks on the currently deployed `https://peloton.jton.be` returned HT
 
 ## Release publication
 
+GitHub's first tagged run accepted the unsigned tag and built the OCI archive. It stopped after import because the runner's containerd image store reported a manifest digest where the comparison expected a config digest. The workflow on main now hashes the loaded config and checks it against the archive. Its first retry passed the production smoke test and signed the image in GHCR. GitHub rejected the custom SLSA predicate, so the workflow stopped before creating the release. The workflow now uses GitHub's native attestation for the same digest it signs and verifies with cosign. The signed OCI index contains the BuildKit provenance that the workflow checks against the tagged source. [Initial tagged run](https://github.com/Pomonoli/Peloton/actions/runs/46228275858) · [First retry](https://github.com/Pomonoli/Peloton/actions/runs/46229973583) · [Release run](https://github.com/Pomonoli/Peloton/actions/runs/46231431100)
+
 | Item | Value |
 | --- | --- |
-| Candidate source commit | `eeb1ebd8ceb553c01bf8bfd516b50b390671b36d` |
-| Git tag | `v1.0.0` is pending the revalidated release candidate. |
-| GitHub release | Pending at `https://github.com/Pomonoli/Peloton/releases/tag/v1.0.0` |
-| Release image | `ghcr.io/pomonoli/peloton:v1.0.0` is pending. The local Docker image ID is a validation reference. |
-| Main | The validated application commit is on main. The final audit follows in a documentation commit. |
+| Tagged source commit | `ba7297258588be125ecfd613b105735013f0efd5` |
+| Git tag | `v1.0.0`, annotated and unsigned. GitHub confirmed the tag object `b071887884d28bd3758cec4f1129b46c8d67a04c` and its target commit. |
+| GitHub release | [Peloton v1.0.0](https://github.com/Pomonoli/Peloton/releases/tag/v1.0.0), published as a stable release on 29 November 2026 at 07:19 CET. |
+| GHCR tags | `ghcr.io/pomonoli/peloton:v1.0.0` and `ghcr.io/pomonoli/peloton:sha-ba7297258588be125ecfd613b105735013f0efd5` resolved anonymously to the same linux/amd64 OCI index. |
+| GHCR digest | `ghcr.io/pomonoli/peloton@sha256:fa1cf3b26ae404adadbaec2efce9fd8a81e439d7da986ebd69c10f13ed2632a0` |
+| Release SBOM | [peloton-v1.0.0.spdx.json](https://github.com/Pomonoli/Peloton/releases/download/v1.0.0/peloton-v1.0.0.spdx.json) downloaded and matched GitHub's SHA-256 digest `37d90faa16f3b59a72bc11cd5fe4a28ee93d956eae5b1fd7e988797fa5c76215`. |
+| Image verification | Cosign verified the index signature. GitHub's native provenance attestation verified in the publishing job and independently from its public registry bundle. The platform metadata and embedded BuildKit provenance matched the tagged source, and the embedded SPDX SBOM matched the platform manifest. [Publishing job](https://github.com/Pomonoli/Peloton/actions/runs/46231431100/job/141252265789) · [GitHub attestation](https://github.com/Pomonoli/Peloton/attestations/73627364) |
 
-Use a GitHub session with push access. After the candidate is on main, publish an annotated tag at the validated commit. The documentation commit contains the audit.
-
-```sh
-git fetch origin main --tags
-candidate=eeb1ebd8ceb553c01bf8bfd516b50b390671b36d
-git merge-base --is-ancestor "$candidate" origin/main
-test -z "$(git ls-remote --tags origin refs/tags/v1.0.0)"
-git tag --no-sign -a v1.0.0 "$candidate" -m 'Peloton v1.0.0'
-test "$(git cat-file -t refs/tags/v1.0.0)" = tag
-git push origin refs/tags/v1.0.0
-gh run list --repo Pomonoli/Peloton --workflow build-core.yml --branch v1.0.0
-gh run watch --repo Pomonoli/Peloton --exit-status
-gh release view v1.0.0 --repo Pomonoli/Peloton
-```
-
-Choose the Peloton release run for `v1.0.0` when prompted. Verify the image revision against the tag's dereferenced commit. Pull by the digest listed in the release, run `cairn version`, and verify the cosign and provenance commands in the release notes. Confirm the release SPDX SBOM is downloadable. If GHCR denies publication, use the Peloton package's **Manage Actions access** settings to grant the repository write access. Set package visibility to **Public** for anonymous pulls. The session could push main and dispatch checks, and received HTTP 403 for Actions policy, packages, CodeQL alerts, Dependabot alerts and repository security administration endpoints. Private vulnerability reporting currently requires a maintainer to enable it under the repository’s code security settings.
+The publishing workflow ran from main at `0b55f8bc0a626e30895ba2b11c4a966fea00cf72`. The quality and build jobs checked out the source of `v1.0.0`. An anonymous pull by digest ran `cairn version` and reported `v1.0.0` with the tagged commit. Use the digest and verification commands in the release notes. Private vulnerability reporting requires a maintainer to enable it under the repository’s code security settings. [Release notes](https://github.com/Pomonoli/Peloton/releases/tag/v1.0.0)
 
 ## Homelab deployment
 
@@ -110,9 +100,12 @@ docker image tag "$previous_image" "peloton:rollback-$(date +%Y%m%d-%H%M%S)"
 
 git fetch --tags origin
 test "$(git cat-file -t refs/tags/v1.0.0)" = tag
+expected_revision=ba7297258588be125ecfd613b105735013f0efd5
+test "$(git rev-parse 'refs/tags/v1.0.0^{commit}')" = "$expected_revision"
 git switch --detach v1.0.0
 read -r version revision epoch < <(scripts/build-metadata.sh)
 test "$version" = v1.0.0
+test "$revision" = "$expected_revision"
 docker compose build --build-arg "VERSION=$version" --build-arg "COMMIT=$revision" \
   --build-arg "SOURCE_DATE_EPOCH=$epoch" app
 docker compose up -d --wait --wait-timeout 180 --no-deps --no-build --pull never app

@@ -222,7 +222,8 @@ If a release workflow fix is needed after the tag has been pushed, keep the
 tag in place. Once the workflow fix is on main, run
 `gh workflow run build-core.yml --ref main -f release-tag=v1.0.0`.
 The retry checks and builds the tagged commit and verifies its revision in
-the signed BuildKit provenance.
+the BuildKit provenance covered by the signed image digest. GitHub attests to
+the workflow that publishes that digest.
 
 If GHCR denies a push, give the Peloton repository Actions write access under
 the package's **Manage Actions access** settings. For public pulls, set the
