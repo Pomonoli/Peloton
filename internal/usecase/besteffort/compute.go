@@ -80,7 +80,7 @@ type Input struct {
 // no efforts.
 type Result struct {
 	EffortsCount int
-	NoStream     bool // source has no stored stream samples
+	NoStream     bool // source has no independent stream samples for effort calculation
 	// NewRecords lists the all-time personal records this source now holds
 	// that it did not hold before the compute (live "new PR" events).
 	NewRecords []domain.PersonalRecord

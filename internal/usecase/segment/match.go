@@ -151,28 +151,21 @@ func (uc *MatchSegmentsForActivity) replaceMatches(ctx context.Context, in Input
 		return Result{}, nil, fmt.Errorf("load activity %s: %w", src.ActivityID, err)
 	}
 
+	samples, err := uc.recordedSamples(ctx, src)
+	if err != nil {
+		return Result{}, nil, fmt.Errorf("read stream for %s: %w", in.ActivitySourceID, err)
+	}
 	touched, err := uc.priorMatchedSegments(ctx, in.ActivitySourceID)
 	if err != nil {
 		return Result{}, nil, err
 	}
-	if src.Provider == domain.DerivedActivityProvider {
-		return Result{SegmentsRanked: len(touched)}, touched, uc.segments.DeleteEffortsForSource(ctx, in.ActivitySourceID)
-	}
-
-	stream, err := uc.streams.QueryStream(ctx, domain.StreamQuery{
-		ActivitySourceID: in.ActivitySourceID,
-		Resolution:       domain.StreamResolutionRaw,
-	})
-	if err != nil {
-		return Result{}, nil, fmt.Errorf("read stream for %s: %w", in.ActivitySourceID, err)
-	}
-	if len(stream.Samples) == 0 {
+	if len(samples) == 0 {
 		// Wipe any prior efforts — a reimport that lost its stream should
 		// not leave dangling efforts.
 		return Result{NoStream: true, SegmentsRanked: len(touched)}, touched, uc.segments.DeleteEffortsForSource(ctx, in.ActivitySourceID)
 	}
 
-	minLat, maxLat, minLon, maxLon, ok := domain.SampleBoundingBox(stream.Samples)
+	minLat, maxLat, minLon, maxLon, ok := domain.SampleBoundingBox(samples)
 	if !ok {
 		// Stream has no GPS-bearing samples (e.g. an indoor trainer ride
 		// with power+HR but no GPS). Wipe any prior efforts and return.
@@ -192,7 +185,7 @@ func (uc *MatchSegmentsForActivity) replaceMatches(ctx context.Context, in Input
 	// (the bbox filter is selective on a well-tuned PostGIS GIST index)
 	// and the algorithm itself is O(N·M) where N is stream length and
 	// M is segment-polyline vertex count — both small.
-	efforts := uc.matchCandidates(act, src, candidates, stream.Samples, touched)
+	efforts := uc.matchCandidates(act, src, candidates, samples, touched)
 
 	if err := uc.segments.DeleteEffortsForSource(ctx, in.ActivitySourceID); err != nil {
 		return Result{}, nil, fmt.Errorf("replace segment efforts: %w", err)
@@ -208,6 +201,17 @@ func (uc *MatchSegmentsForActivity) replaceMatches(ctx context.Context, in Input
 		EffortsWritten:      len(efforts),
 		SegmentsRanked:      len(touched),
 	}, touched, nil
+}
+
+// recordedSamples treats copied GPS as unavailable to the segment matcher.
+func (uc *MatchSegmentsForActivity) recordedSamples(ctx context.Context, src domain.ActivitySource) ([]domain.StreamSample, error) {
+	if src.Provider == domain.DerivedActivityProvider {
+		return nil, nil
+	}
+	stream, err := uc.streams.QueryStream(ctx, domain.StreamQuery{
+		ActivitySourceID: src.ID, Resolution: domain.StreamResolutionRaw,
+	})
+	return stream.Samples, err
 }
 
 // matchCandidates runs the matcher per candidate segment.

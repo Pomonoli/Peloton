@@ -135,7 +135,7 @@ func (uc *Editor) applyGear(ctx context.Context, act *domain.Activity, kind doma
 		return ErrGearUnavailable
 	}
 	if g.Reset {
-		return uc.resetGear(ctx, act)
+		return uc.resetGear(ctx, act, kind)
 	}
 	act.GearID = nil
 	if g.GearID != nil {
@@ -155,7 +155,7 @@ func (uc *Editor) applyGear(ctx context.Context, act *domain.Activity, kind doma
 // resetGear lets recompute re-derive the gear; a provider-less activity
 // (manual, upload) gets the type default here, since recompute applies that
 // only on the first merge.
-func (uc *Editor) resetGear(ctx context.Context, act *domain.Activity) error {
+func (uc *Editor) resetGear(ctx context.Context, act *domain.Activity, kind domain.ActivityType) error {
 	act.GearID = nil
 	act.GearSetBy = domain.GearSetByMerge
 	sources, err := uc.activities.ListSourcesForActivity(ctx, act.ID)
@@ -167,7 +167,7 @@ func (uc *Editor) resetGear(ctx context.Context, act *domain.Activity) error {
 			return nil
 		}
 	}
-	gid, ok, err := uc.Gear.DefaultFor(ctx, act.UserID, act.Type)
+	gid, ok, err := uc.Gear.DefaultFor(ctx, act.UserID, kind)
 	if err != nil {
 		return fmt.Errorf("gear default: %w", err)
 	}

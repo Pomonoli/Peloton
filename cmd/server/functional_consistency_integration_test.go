@@ -301,6 +301,12 @@ func TestAPI_CreateAndReclassifyWithCompatibleGear(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := env.app.Gear.SetDefault(ctx, user.userID, domain.ActivityTypeRide, bike.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.app.Gear.SetDefault(ctx, user.userID, domain.ActivityTypeRun, shoe.ID); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		initial     domain.ActivityType
 		first, last domain.GearID
@@ -332,6 +338,17 @@ func TestAPI_CreateAndReclassifyWithCompatibleGear(t *testing.T) {
 		act, err := postgres.NewActivityRepo(env.pool).GetActivity(ctx, activityID)
 		if err != nil || act.Type != tc.next || act.GearID == nil || *act.GearID != tc.last {
 			t.Fatalf("reclassified activity: type %s, gear %v (%v)", act.Type, act.GearID, err)
+		}
+		initialEnum := "ACTIVITY_TYPE_RIDE"
+		if tc.initial == domain.ActivityTypeRun {
+			initialEnum = "ACTIVITY_TYPE_RUN"
+		}
+		user.rpc("/cairn.v1.ActivityService/UpdateActivity", map[string]any{
+			"id": id, "fieldMask": []string{"type", "reset_gear"}, "type": initialEnum,
+		}, http.StatusOK)
+		act, err = postgres.NewActivityRepo(env.pool).GetActivity(ctx, activityID)
+		if err != nil || act.Type != tc.initial || act.GearID == nil || *act.GearID != tc.first || act.GearSetBy != domain.GearSetByMerge {
+			t.Fatalf("reset to reclassified sport's default: type %s, gear %v (%v)", act.Type, act.GearID, err)
 		}
 	}
 }
