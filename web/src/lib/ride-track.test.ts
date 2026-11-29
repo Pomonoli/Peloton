@@ -244,3 +244,12 @@ describe('Estimated Power', () => {
 		expect(estimatePower(analyzeTrack(ride()), { ...settings, riderKg: Number.NaN })).toBeNull();
 	});
 });
+
+it('shows running pace for map speeds and leaves other sensor units intact', () => {
+	expect(metricLabel('speedKmh', true)).toBe('Pace');
+	expect(metricLabel('speedKmh', false)).toBe('Speed');
+	expect(metricValue('speedKmh', 12, true)).toBe('5:00 /km');
+	expect(metricValue('speedKmh', 0, true)).toBe('—');
+	expect(metricLabel('hr', true)).toBe('Heart rate');
+	expect(metricValue('hr', 145, true)).toBe('145 bpm');
+});
