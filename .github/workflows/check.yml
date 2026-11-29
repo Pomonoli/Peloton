@@ -7,6 +7,14 @@ name: check
 on:
   pull_request:
   workflow_call:
+    inputs:
+      source-ref:
+        type: string
+        description: Git ref to check when retrying a release
+    outputs:
+      commit:
+        description: Source commit that passed the quality check
+        value: ${{ jobs.check.outputs.commit }}
   workflow_dispatch:
   schedule:
     - cron: "17 6 * * 1"   # weekly: catches new vulnerabilities in unchanged code
@@ -20,13 +28,15 @@ defaults:
     shell: bash
 
 concurrency:
-  group: check-${{ github.workflow }}-${{ github.ref }}
+  group: check-${{ github.workflow }}-${{ inputs.source-ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
     container:
       image: ghcr.io/opencairn-org/cairn-build-base:1@sha256:2dbbf47ed13d89ec27f8e7dd75322a926d7995727a1890dd42feff986bf9bab7
     # Throwaway TimescaleDB+PostGIS for the integration suite; same image as docker-compose.dev.yml.
@@ -48,6 +58,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.source-ref }}
           fetch-depth: 0          # gitleaks scans the history
           persist-credentials: false
       # The checkout is owned by another uid than the container user.
@@ -92,6 +103,9 @@ jobs:
           for suite in test:head-to-head test:heatmap test:views test:segment-detail test:routes test:ride-comparisons; do
             npm run "$suite"
           done
+      - name: Record the checked source
+        id: source
+        run: printf 'commit=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   # Weekly mutation testing of the domain package (merge engine, visibility); too slow for every PR.
   mutate:
@@ -106,6 +120,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.source-ref }}
           persist-credentials: false
       - name: Mark workspace safe for git
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
