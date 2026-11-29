@@ -1,11 +1,11 @@
 # Operating Peloton
 
-Peloton is an invite-only, self-hosted service. This guide covers deployment dependencies, backups, and operational checks. [Member visibility](visibility-model.md)
+Peloton is an invite-only, self-hosted service. Use the [homelab operations guide](homelab-operations.md) for the existing Peloton deployment. This page also retains optional upstream guidance for other deployments. [Member visibility](visibility-model.md)
 
 ## Pre-flight checklist
 
-- [ ] **Secrets** — `cairn gen-secrets > cairn.secrets.env`, store in a secrets
-      manager, inject as env. Never commit. The dev compose's fixed
+- [ ] **Secrets** — `cairn gen-secrets > cairn.secrets.env`, for a fresh instance, keep the resulting file owner-readable and
+      inject it as env. Preserve the existing keys on upgrades. Never commit. The dev compose's fixed
       `dev-only-*` secrets must NOT ship.
   - `CAIRN_AUTH_SESSION_SECRET`, `CAIRN_AUTH_MASTER_ENCRYPTION_KEY` (the master
     key encrypts all secrets-at-rest: OAuth tokens, webhook signing secrets,
@@ -18,13 +18,13 @@ Peloton is an invite-only, self-hosted service. This guide covers deployment dep
 - [ ] **TLS / proxy** — terminate TLS at a reverse proxy; set
       `CAIRN_HTTP_PUBLIC_BASE_URL` to the public https origin (drives OIDC
       redirect URIs, webhook callback URLs, password-reset + share links).
-      Confirm `X-Forwarded-*` is set and `CAIRN_INSTANCE_TRUSTED_PROXIES` lists
+      Confirm `X-Forwarded-*` is set and `CAIRN_HTTP_TRUSTED_PROXIES` lists
       the proxy so per-IP rate limiting keys on the real client.
 - [ ] **CSP** — a strict Content-Security-Policy belongs at the proxy (a wrong
       one silently breaks the SPA). The Go server + Caddy set the baseline
       security headers (`nosniff`, `DENY`, HSTS-when-TLS, `frame-ancestors`).
 - [ ] **Migrations** — see below. Decide auto vs. explicit.
-- [ ] **Backups** — see below. Verify a restore before you need one.
+- [ ] **Optional upstream backups** — see below if your deployment uses backups.
 - [ ] **Email** — point `CAIRN_EMAIL_SMTP_*` at a real relay
       (`STARTTLS=true` + `SMTP_USERNAME/PASSWORD`), not the dev Mailpit catcher.
 - [ ] **NATS auth-callout** — bootstrap the account key
@@ -51,9 +51,9 @@ older / newer).
   protocol) — already handled in `db.go`, but relevant if you run migrations
   out-of-band.
 
-## Backup & restore
+## Optional upstream backup and restore
 
-Three stateful stores; back up all three consistently.
+The existing Peloton homelab accepts permanent data loss if a persistent store fails and has chosen to operate without backup infrastructure. If you choose to maintain backups for a different deployment, back up the three stores consistently.
 
 1. **Postgres / TimescaleDB / PostGIS** (the source of truth — activities,
    streams hypertable + continuous aggregates, segments, metrics, users,
@@ -84,10 +84,10 @@ with `CAIRN_AUTH_MASTER_ENCRYPTION_KEY` (AAD-bound to the row). Back it up
 ## Monitoring
 
 - **Liveness**: `GET /healthz` (cheap; the container healthcheck).
-- **Readiness**: `GET /readyz` — checks Postgres + (when wired) NATS + S3;
-  returns 503 + the failing dependency. Route traffic on this.
-- **Metrics**: `GET /metrics` (Prometheus). Internal-only — not exposed on the
-  public origin. `cairn_http_*` request counters/histograms (path-normalised),
+- **Readiness**: `GET /readyz` — checks PostgreSQL and, when configured, the JetStream job stream and S3 bucket.
+  On failure it returns 503 with dependency status and omits connection details.
+- **Metrics**: `GET /metrics` (Prometheus). Requires an administrator session or administrator personal
+  access token. `cairn_http_*` request counters/histograms (path-normalised),
   `go_*`/`process_*`, `cairn_build_info`.
 - **DLQ**: jobs that exhaust redelivery are captured in `dead_lettered_jobs`;
   inspect/replay via `/api/admin/dlq`. Alert on a growing DLQ.

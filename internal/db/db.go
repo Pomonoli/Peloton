@@ -67,7 +67,8 @@ type Config struct {
 func Open(ctx context.Context, cfg Config) (*pgxpool.Pool, error) {
 	poolCfg, err := pgxpool.ParseConfig(cfg.URL)
 	if err != nil {
-		return nil, fmt.Errorf("parse DATABASE_URL: %w", err)
+		// pgx includes the original connection string in parse errors.
+		return nil, errors.New("invalid CAIRN_DATABASE_URL connection settings")
 	}
 
 	if cfg.MaxConns > 0 {

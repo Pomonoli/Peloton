@@ -49,6 +49,7 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(newServeCmd())
 	root.AddCommand(newMigrateCmd())
 	root.AddCommand(newVersionCmd())
+	root.AddCommand(newHealthcheckCmd())
 	root.AddCommand(newConfigCmd())
 	root.AddCommand(newRotateKeyCmd())
 	root.AddCommand(newGenSecretsCmd())

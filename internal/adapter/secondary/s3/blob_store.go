@@ -22,9 +22,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
@@ -63,6 +65,9 @@ func New(cfg config.StorageConfig) (*BlobStore, error) {
 	awsCfg := aws.Config{
 		Region:      cfg.Region,
 		Credentials: credentials.NewStaticCredentialsProvider(cfg.AccessKeyID, cfg.SecretAccessKey, ""),
+		HTTPClient: awshttp.NewBuildableClient().WithTransportOptions(func(t *http.Transport) {
+			t.ResponseHeaderTimeout = 30 * time.Second
+		}),
 	}
 
 	clientOpts := []func(*awss3.Options){}
@@ -130,6 +135,9 @@ func (b *BlobStore) Get(ctx context.Context, key string) ([]byte, string, error)
 		Key:    &key,
 	})
 	if err != nil {
+		if isNotFound(err) {
+			return nil, "", fmt.Errorf("blob %s: %w", key, domain.ErrNotFound)
+		}
 		return nil, "", fmt.Errorf("blob get %s: %w", key, err)
 	}
 	defer func() { _ = out.Body.Close() }()

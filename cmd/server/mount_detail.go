@@ -56,7 +56,7 @@ func mountDetail(mux *http.ServeMux, app *App, cfg *config.Config, logger *slog.
 		Streams: app.Streams != nil, Segments: app.Segments != nil,
 	}).Mount(mux)
 	(&rest.MapImageHandlers{Auth: auth, Access: access, Images: detailMapImages(app, cfg.Map, logger)}).Mount(mux)
-	logger.Info("activity detail endpoints mounted", "tiles", cfg.Map.TileURL)
+	logger.Info("activity detail endpoints mounted")
 	if app.Attachments == nil {
 		return
 	}

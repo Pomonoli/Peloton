@@ -30,7 +30,7 @@ func rateLimitMiddleware(limiter *ipRateLimiter, next http.Handler) http.Handler
 
 func rateLimitExempt(path string) bool {
 	switch path {
-	case "/healthz", "/readyz", "/metrics":
+	case "/healthz", "/readyz":
 		return true
 	}
 	// Webhooks carry their own per-IP limiter and must accept provider bursts.

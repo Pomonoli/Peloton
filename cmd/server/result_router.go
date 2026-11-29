@@ -79,8 +79,7 @@ func routeJobResult(ctx context.Context, app *App, log *slog.Logger, msg port.Me
 		return nil // deterministic: redelivery cannot fix it
 	}
 	if jr.GetError() != nil {
-		applyWorkerFailure(ctx, app, log, msg.Subject, &jr)
-		return nil
+		return applyWorkerFailure(ctx, app, log, msg.Subject, &jr)
 	}
 
 	// Claim-check: the envelope points at the full JobResult in the blob
@@ -138,8 +137,8 @@ func processJobResult(ctx context.Context, app *App, log *slog.Logger, subject s
 	// Applying it (and last_sync_at) even when nothing new was found is what
 	// keeps the account from being perpetually "due": without it the scheduler
 	// re-polls every tick and the provider budget drains into list calls.
-	if applyReconcileResult(ctx, app, log, subject, jr) {
-		return nil
+	if handled, err := applyReconcileResult(ctx, app, log, subject, jr); handled {
+		return err
 	}
 
 	// Activities and segments/efforts arrive as separate JobResult messages (the
@@ -208,20 +207,20 @@ func processWorkerEvent(ctx context.Context, app *App, log *slog.Logger, jr *wor
 // what ListAccountsDueForReconcile keys on, so a reconcile that found nothing
 // new still counts as "checked" and the account isn't re-polled every tick.
 // Returns whether the message was a reconcile result (and thus fully handled).
-func applyReconcileResult(ctx context.Context, app *App, log *slog.Logger, subject string, jr *workerv1.JobResult) bool {
+func applyReconcileResult(ctx context.Context, app *App, log *slog.Logger, subject string, jr *workerv1.JobResult) (bool, error) {
 	// cairn.results.reconcile.<provider>[.<pool>].<account>
 	parts := strings.Split(subject, ".")
 	if (len(parts) != 5 && len(parts) != 6) || parts[0] != "cairn" || parts[1] != "results" || parts[2] != "reconcile" {
-		return false
+		return false, nil
 	}
 	if app.ExternalAccounts == nil {
-		return true
+		return true, nil
 	}
 	acctToken := parts[len(parts)-1]
 	au, err := uuid.Parse(acctToken)
 	if err != nil {
 		log.Warn("reconcile result with unparseable account id", "subject", subject)
-		return true
+		return true, nil
 	}
 	// A zero watermark (account with no activities yet) is filtered to NULL
 	// by the repo, so it can't regress or pollute the stored watermark.
@@ -229,45 +228,47 @@ func applyReconcileResult(ctx context.Context, app *App, log *slog.Logger, subje
 	if ts := jr.GetNewWatermark(); ts != nil {
 		wm = ts.AsTime()
 	}
-	if err := app.ExternalAccounts.UpdateSyncWatermark(ctx, domain.ExternalAccountID(au), wm, true, time.Now().UTC()); err != nil {
-		log.Warn("apply reconcile result failed", "account_id", acctToken, "error", err)
+	err = app.ExternalAccounts.UpdateSyncWatermark(ctx, domain.ExternalAccountID(au), wm, true, time.Now().UTC())
+	if errors.Is(err, domain.ErrNotFound) {
+		return true, nil // The account was removed while the worker ran.
 	}
-	return true
+	return true, err
 }
 
 // applyWorkerFailure handles a JobResult that carries a worker-side
 // terminal error instead of events. failed_ref correlates it to the
 // import-queue item; results without one (reconcile, backfill) just log.
-func applyWorkerFailure(ctx context.Context, app *App, log *slog.Logger, subject string, jr *workerv1.JobResult) {
+func applyWorkerFailure(ctx context.Context, app *App, log *slog.Logger, subject string, jr *workerv1.JobResult) error {
 	we := jr.GetError()
 	ref := jr.GetFailedRef()
 	log.Warn("worker reported terminal job failure",
 		"subject", subject,
 		"class", we.GetClass().String(),
-		"code", we.GetCode(),
-		"error", we.GetMessage(),
-		"external_id", ref.GetExternalId())
+		"code", we.GetCode())
 	if app.ImportQueue == nil || ref.GetExternalAccountId() == "" || ref.GetExternalId() == "" {
-		return
+		return nil
 	}
 	eu, err := uuid.Parse(ref.GetExternalAccountId())
 	if err != nil {
-		log.Warn("worker error ref has malformed external_account_id", "value", ref.GetExternalAccountId(), "error", err)
-		return
+		log.Warn("worker error ref has malformed external_account_id", "subject", subject)
+		return nil
 	}
 	reason := "worker: " + we.GetCode()
 	if m := we.GetMessage(); m != "" {
 		reason += ": " + m
 	}
 	if job, provider, _, ok := domain.ResultSubjectPool(subject); ok && job == "parse_blob" {
-		markReparseFailed(ctx, app, log, provider, ref, we.GetCode(), reason)
+		if err := markReparseFailed(ctx, app, provider, ref, we.GetCode(), reason); err != nil {
+			return err
+		}
 		publishFailure(app, ref, domain.ActivityEventReimportFailed, "activity.reimport_failed", reason)
-		return
+		return nil
 	}
 	if err := app.ImportQueue.MarkFailedByExternalID(ctx, domain.ExternalAccountID(eu), domain.ImportItemActivity, ref.GetExternalId(), reason); err != nil {
-		log.Warn("mark queue item failed", "external_id", ref.GetExternalId(), "error", err)
+		return fmt.Errorf("mark queue item failed: %w", err)
 	}
 	publishFailure(app, ref, domain.ActivityEventImportFailed, "activity.import_failed", reason)
+	return nil
 }
 
 // publishFailure emits a live failure event for the user named in the ref.
@@ -304,24 +305,24 @@ func publishIngestOutcome(app *App, provider string, out activity.IngestResult) 
 // markReparseFailed records a failed re-parse on the source. parser_too_old
 // (no instance of the pool is new enough yet) keeps the source flagged for
 // re-parse instead of failing it.
-func markReparseFailed(ctx context.Context, app *App, log *slog.Logger, provider string, ref *workerv1.ExternalRef, code, reason string) {
+func markReparseFailed(ctx context.Context, app *App, provider string, ref *workerv1.ExternalRef, code, reason string) error {
 	acctUUID, err := uuid.Parse(ref.GetExternalAccountId())
 	if err != nil {
-		return
+		return nil
 	}
 	acct := domain.ExternalAccountID(acctUUID)
 	src, err := app.Activities.FindSourceByExternalID(ctx, provider, &acct, ref.GetExternalId())
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil
+	}
 	if err != nil {
-		log.Warn("re-parse failure for unknown source", "external_id", ref.GetExternalId(), "error", err)
-		return
+		return err
 	}
 	status, why := domain.ReimportStatusFailed, reason
 	if code == "parser_too_old" {
 		status, why = domain.ReimportStatusUpdateAvailable, domain.ReimportReasonNewerParser
 	}
-	if err := app.Activities.SetSourceReimportStatus(ctx, src.ID, status, why); err != nil {
-		log.Warn("set reimport status after failure", "source_id", src.ID, "error", err)
-	}
+	return app.Activities.SetSourceReimportStatus(ctx, src.ID, status, why)
 }
 
 // isDeterministicDBError reports whether err is a Postgres integrity (class

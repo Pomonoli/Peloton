@@ -47,10 +47,10 @@ func newVersionCmd() *cobra.Command {
 		Use:   "version",
 		Short: "Print " + branding.Name() + " binary version and build metadata",
 		Run: func(*cobra.Command, []string) {
-			vcsRev, vcsTime, modified := readVCSInfo()
-			fmt.Printf("cairn version: %s\n", Version)
-			fmt.Printf("commit:        %s%s\n", vcsRev, dirtyFlag(modified))
-			fmt.Printf("commit time:   %s\n", vcsTime)
+			version, commit, sourceTime := buildInfo()
+			fmt.Printf("cairn version: %s\n", version)
+			fmt.Printf("commit:        %s\n", commit)
+			fmt.Printf("source time:   %s\n", sourceTime)
 			fmt.Printf("go:            %s\n", runtime.Version())
 			fmt.Printf("platform:      %s/%s\n", runtime.GOOS, runtime.GOARCH)
 		},
@@ -77,11 +77,4 @@ func readVCSInfo() (rev, when string, modified bool) {
 		}
 	}
 	return
-}
-
-func dirtyFlag(modified bool) string {
-	if modified {
-		return " (modified)"
-	}
-	return ""
 }

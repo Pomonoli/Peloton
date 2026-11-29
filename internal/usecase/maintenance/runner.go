@@ -97,9 +97,11 @@ func (r *Runner) init() {
 
 // Start recovers persisted jobs, then runs queued jobs one at a time until
 // ctx ends.
-func (r *Runner) Start(ctx context.Context) {
+func (r *Runner) Start(ctx context.Context) error {
 	r.init()
-	r.recover(ctx)
+	if err := r.recover(ctx); err != nil {
+		return err
+	}
 	go func() {
 		for {
 			select {
@@ -110,18 +112,18 @@ func (r *Runner) Start(ctx context.Context) {
 			}
 		}
 	}()
+	return nil
 }
 
 // recover re-queues jobs that were queued when the server stopped and fails
 // the one that was running.
-func (r *Runner) recover(ctx context.Context) {
+func (r *Runner) recover(ctx context.Context) error {
 	if r.Jobs == nil {
-		return
+		return nil
 	}
 	open, err := r.Jobs.ListOpenJobs(ctx)
 	if err != nil {
-		r.log().Warn("maintenance: recover jobs failed", "error", err)
-		return
+		return fmt.Errorf("list interrupted maintenance jobs: %w", err)
 	}
 	for _, job := range open {
 		job := job
@@ -129,7 +131,9 @@ func (r *Runner) recover(ctx context.Context) {
 		case domain.MaintenanceRunning:
 			now := r.now()
 			job.Status, job.FinishedAt, job.Error = domain.MaintenanceFailed, &now, InterruptedError
-			r.persist(&job)
+			if err := r.Jobs.SaveJob(ctx, job); err != nil {
+				return fmt.Errorf("record interrupted maintenance job: %w", err)
+			}
 		case domain.MaintenanceQueued:
 			r.mu.Lock()
 			r.jobs[job.ID] = &job
@@ -142,6 +146,7 @@ func (r *Runner) recover(ctx context.Context) {
 			}
 		}
 	}
+	return nil
 }
 
 // persist writes one job to the repo; a failure is logged, not fatal.

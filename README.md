@@ -64,6 +64,8 @@ list of proxy CIDRs so request limits and audit records can use each client's
 address. Leave it empty for direct connections. Forwarding headers are only
 used for connections from the configured proxies.
 
+For the existing single-host deployment, see the [homelab operations guide](docs/homelab-operations.md).
+
 ### Update
 
 Back up the database and object storage, and keep the environment file and master encryption key. From the same checkout, pull and rebuild before replacing the application container.

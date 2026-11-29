@@ -44,7 +44,6 @@ permissions:
 env:
   REGISTRY: ghcr.io
   IMAGE: ghcr.io/opencairn-org/cairn-core
-  BUILD_BASE: ghcr.io/opencairn-org/cairn-build-base:1
 
 jobs:
   # Gate: `make check` (check.yml) must be green before an image is built.
@@ -71,6 +70,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Read source timestamp
+        id: source
+        run: printf 'epoch=%s\n' "$(git show -s --format=%ct HEAD)" >> "$GITHUB_OUTPUT"
 
       # Enables BuildKit (buildx) for the build below.
       - name: Set up Docker Buildx
@@ -111,9 +114,9 @@ jobs:
           sbom: true
           # Surfaced into the binary's build info (-ldflags in the Dockerfile).
           build-args: |
-            BUILD_BASE=${{ env.BUILD_BASE }}
             VERSION=${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
             COMMIT=${{ github.sha }}
+            SOURCE_DATE_EPOCH=${{ steps.source.outputs.epoch }}
 
       # Keyless sigstore signing — one signature on the pushed digest covers
       # every tag of this push. Gated like `push:` so it never runs unpushed.

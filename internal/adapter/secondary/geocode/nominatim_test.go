@@ -150,7 +150,7 @@ func TestReverseGeocodeTransportAndBuildErrors(t *testing.T) {
 	srv.Close()
 
 	n := New(config.GeocoderConfig{URL: url, MinInterval: time.Microsecond})
-	if _, err := n.ReverseGeocode(context.Background(), 1, 2); err == nil || !strings.Contains(err.Error(), "geocode: request") {
+	if _, err := n.ReverseGeocode(context.Background(), 1, 2); err == nil || !strings.Contains(err.Error(), "geocode: request") || strings.Contains(err.Error(), "lat=") {
 		t.Fatalf("err = %v", err)
 	}
 

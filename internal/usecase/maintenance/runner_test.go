@@ -196,7 +196,9 @@ func TestRunnerTriggerAndRun(t *testing.T) {
 			return nil
 		},
 		TrainingLoad: func(context.Context, domain.UserID) error { return nil }}
-	r.Start(ctx)
+	if err := r.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := r.Trigger(ctx, audit.Actor{}, domain.MaintenanceRematchAllSegments, nil, "nope"); kindOf(t, err) != port.ActionErrorInvalid {
 		t.Fatalf("bad phrase: %v", err)
@@ -240,7 +242,9 @@ func TestRunnerCancelRunning(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	}}
-	r.Start(ctx)
+	if err := r.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
 	job, err := r.Trigger(ctx, audit.Actor{}, domain.MaintenanceRecomputeActivityMerges, nil, "RECOMPUTE_ACTIVITY_MERGES")
 	if err != nil {
 		t.Fatal(err)
@@ -262,7 +266,9 @@ func TestRunnerPurgeAndGC(t *testing.T) {
 	blobs := &fakeBlobs{objects: map[string]time.Time{stale: now.Add(-48 * time.Hour), fresh: now, live: now.Add(-48 * time.Hour), other: now.Add(-48 * time.Hour)}}
 	repo := &fakeRepo{deleted: []domain.ActivityID{gone}, referenced: map[string]bool{live: true}}
 	r := &Runner{Repo: repo, Blobs: blobs, BlobList: blobs, BlobPrefixes: []string{"raw/", "attachments/"}, Now: func() time.Time { return now }}
-	r.Start(ctx)
+	if err := r.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
 
 	job, err := r.Trigger(ctx, audit.Actor{}, domain.MaintenancePurgeSoftDeleted, nil, "PURGE_SOFT_DELETED")
 	if err != nil || job.Estimated != 1 {
@@ -296,7 +302,9 @@ func TestRunnerPersistsAndRecovers(t *testing.T) {
 		runs++
 		return nil
 	}}
-	r.Start(ctx)
+	if err := r.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
 	job, err := r.Trigger(ctx, audit.Actor{}, domain.MaintenanceRecomputeTrainingLoad, nil, "RECOMPUTE_TRAINING_LOAD")
 	if err != nil {
 		t.Fatal(err)
@@ -312,7 +320,9 @@ func TestRunnerPersistsAndRecovers(t *testing.T) {
 	jobs.rows[running] = domain.MaintenanceJob{ID: running, Operation: domain.MaintenanceRecomputeTrainingLoad, Status: domain.MaintenanceRunning, QueuedAt: start, StartedAt: &start}
 	jobs.rows[queued] = domain.MaintenanceJob{ID: queued, Operation: domain.MaintenanceRecomputeTrainingLoad, Status: domain.MaintenanceQueued, QueuedAt: start.Add(time.Second)}
 	r2 := &Runner{Repo: repo, Jobs: jobs, TrainingLoad: r.TrainingLoad}
-	r2.Start(ctx)
+	if err := r2.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if got := waitDone(t, r2, queued); got.Status != domain.MaintenanceSucceeded || got.Processed != int64(progressFlushEvery+1) {
 		t.Fatalf("re-queued job: %+v", got)
 	}

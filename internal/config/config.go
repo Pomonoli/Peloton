@@ -340,9 +340,6 @@ type InstanceConfig struct {
 	// URIs, password-reset links, etc.
 	PublicURL string `env:"PUBLIC_URL, default=http://localhost:8080"`
 
-	// TrustedProxies is consulted by the IP-extraction middleware.
-	TrustedProxies []string `env:"TRUSTED_PROXIES"`
-
 	// BootstrapAdminEmail / BootstrapAdminPassword create a first admin user
 	// at startup if no admin exists yet. Optional — the alternative is the
 	// `cairn admin create` CLI command.

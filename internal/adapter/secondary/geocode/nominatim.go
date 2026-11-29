@@ -18,6 +18,7 @@ package geocode
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -107,14 +108,14 @@ func (n *Nominatim) ReverseGeocode(ctx context.Context, lat, lon float64) (port.
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 	if err != nil {
-		return port.Place{}, fmt.Errorf("geocode: build request: %w", err)
+		return port.Place{}, fmt.Errorf("geocode: build request: %w", requestCause(err))
 	}
 	req.Header.Set("User-Agent", n.userAgent)
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := n.client.Do(req)
 	if err != nil {
-		return port.Place{}, fmt.Errorf("geocode: request: %w", err)
+		return port.Place{}, fmt.Errorf("geocode: request: %w", requestCause(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -140,6 +141,15 @@ func (n *Nominatim) ReverseGeocode(ctx context.Context, lat, lon float64) (port.
 	n.mu.Unlock()
 
 	return placeResult(place)
+}
+
+// HTTP and URL errors can contain the full query with private coordinates.
+func requestCause(err error) error {
+	var requestErr *url.Error
+	if errors.As(err, &requestErr) {
+		return requestErr.Err
+	}
+	return err
 }
 
 // placeResult maps a place without a name to port.ErrNoPlace.

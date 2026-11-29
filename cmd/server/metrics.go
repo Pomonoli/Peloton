@@ -9,6 +9,9 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+
+	"github.com/opencairn-org/cairn-core/internal/adapter/primary/rest"
+	"github.com/opencairn-org/cairn-core/internal/domain"
 )
 
 // Observability: a Prometheus /metrics endpoint with HTTP request metrics plus
@@ -47,9 +50,24 @@ func setBuildInfoMetric(version, commit string) {
 	buildInfoGauge.WithLabelValues(version, commit).Set(1)
 }
 
-// metricsHandler serves the Prometheus exposition (default registry → includes
-// go_* and process_* collectors).
-func metricsHandler() http.Handler { return promhttp.Handler() }
+// metricsHandler serves operational metrics to administrators. Scoped OAuth
+// access tokens are for rider APIs and cannot be used to scrape this endpoint.
+func metricsHandler(auth *rest.Auth) http.Handler {
+	scrape := promhttp.Handler()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "private, no-store")
+		uid, ok := auth.UserNoOAuth(r)
+		if !ok {
+			http.Error(w, "unauthenticated", http.StatusUnauthorized)
+			return
+		}
+		if _, ok := auth.Callers.WithRole(r.Context(), uid, func(role domain.UserRole) bool { return role == domain.UserRoleAdmin }); !ok {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		scrape.ServeHTTP(w, r)
+	})
+}
 
 // metricsMiddleware records request count + latency, using only registered route patterns and
 // known methods as labels.

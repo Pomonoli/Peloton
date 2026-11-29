@@ -4,8 +4,11 @@ import (
 	"crypto/tls"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"testing"
 	"time"
+
+	"github.com/opencairn-org/cairn-core/internal/adapter/primary/rest"
 )
 
 func TestSafeRedirect(t *testing.T) {
@@ -38,9 +41,15 @@ func TestCookieSecure(t *testing.T) {
 	direct.TLS = &tls.ConnectionState{}
 
 	secureCookiesAlways = false
-	if cookieSecure(plain) || !cookieSecure(proxied) || !cookieSecure(direct) {
+	if cookieSecure(plain) || cookieSecure(proxied) || !cookieSecure(direct) {
 		t.Error("dev mode: Secure must follow the request scheme")
 	}
+	trusted := []netip.Prefix{netip.MustParsePrefix("192.0.2.1/32")}
+	rest.WithTrustedProxies(trusted, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		if !cookieSecure(r) {
+			t.Error("trusted HTTPS must set Secure")
+		}
+	})).ServeHTTP(httptest.NewRecorder(), proxied)
 	secureCookiesAlways = true
 	if !cookieSecure(plain) {
 		t.Error("https public URL: Secure must be set even on a plain-http request")
@@ -50,6 +59,32 @@ func TestCookieSecure(t *testing.T) {
 	setSessionCookie(rec, plain, "tok", time.Now().Add(time.Hour))
 	if c := rec.Result().Cookies(); len(c) != 1 || !c[0].Secure || !c[0].HttpOnly {
 		t.Errorf("session cookie = %+v", c)
+	}
+}
+
+func TestForwardedHTTPSAndPrivateCacheHeaders(t *testing.T) {
+	trusted := []netip.Prefix{netip.MustParsePrefix("192.0.2.1/32")}
+	h := rest.WithTrustedProxies(trusted, securityHeaders(http.NotFoundHandler()))
+	for _, tc := range []struct {
+		peer   string
+		proto  []string
+		secure bool
+	}{
+		{"192.0.2.1:12345", []string{"HTTPS"}, true},
+		{"192.0.2.1:12345", []string{"https", "http"}, false},
+		{"192.0.2.2:12345", []string{"https"}, false},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/api/activities", nil)
+		r.RemoteAddr = tc.peer
+		r.Header["X-Forwarded-Proto"] = tc.proto
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if got := w.Header().Get("Strict-Transport-Security") != ""; got != tc.secure {
+			t.Errorf("peer %s, protocol %v: HSTS = %t, want %t", tc.peer, tc.proto, got, tc.secure)
+		}
+		if got := w.Header().Get("Cache-Control"); got != "private, no-store" {
+			t.Errorf("Cache-Control = %q", got)
+		}
 	}
 }
 

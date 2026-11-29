@@ -33,7 +33,7 @@ func TestAcctSessionCookie(t *testing.T) {
 	proxied.Header.Set("X-Forwarded-Proto", "HTTPS")
 	direct := httptest.NewRequest(http.MethodGet, "https://localhost/", nil)
 	direct.TLS = &tls.ConnectionState{}
-	if acctCookieSecure(plain, false) || !acctCookieSecure(proxied, false) || !acctCookieSecure(direct, false) {
+	if acctCookieSecure(plain, false) || acctCookieSecure(proxied, false) || !acctCookieSecure(direct, false) {
 		t.Error("dev mode: Secure must follow the request scheme")
 	}
 	if !acctCookieSecure(plain, true) {

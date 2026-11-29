@@ -15,11 +15,11 @@
 #
 # The Go protobuf stubs are committed and validated by make proto-check.
 # The proto stage generates the TypeScript stubs for the web build.
-# CI may override BUILD_BASE to pin the toolchain by digest.
+# A deliberate override can supply a compatible source-build toolchain.
 
-# Shared toolchain image (Go + Node + buf + local proto plugins). Bump the tag
-# when docker/Dockerfile.build-base's pinned tool versions change.
-ARG BUILD_BASE=ghcr.io/opencairn-org/cairn-build-base:1
+# Shared toolchain image (Go + Node + buf + local proto plugins). Update the
+# digest when shipping a change to the pinned build tools.
+ARG BUILD_BASE=ghcr.io/opencairn-org/cairn-build-base:1@sha256:2dbbf47ed13d89ec27f8e7dd75322a926d7995727a1890dd42feff986bf9bab7
 
 # ---- stage 1: generate proto code (offline, pinned toolchain) --------------
 FROM ${BUILD_BASE} AS proto
@@ -33,7 +33,10 @@ FROM ${BUILD_BASE} AS web
 
 WORKDIR /web
 COPY web/.npmrc web/package.json web/package-lock.json ./
-RUN --mount=type=cache,target=/root/.npm npm ci
+RUN --mount=type=cache,target=/root/.npm \
+    --mount=type=secret,id=build_ca \
+    if [ -r /run/secrets/build_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/build_ca; fi \
+    && npm ci
 # Mount the source and generated stubs for the build step. Only /web/build
 # is copied to the Go stage.
 RUN --mount=type=bind,source=web,target=/source/web \
@@ -52,15 +55,20 @@ WORKDIR /src
 
 ARG VERSION=docker
 ARG COMMIT=
+ARG SOURCE_DATE_EPOCH
 # Go compiles the committed protobuf stubs and embeds the built SPA.
 # Source and compiler caches are build-time mounts. The binary is CGO-free.
 RUN --mount=type=bind,target=/src \
     --mount=from=web,source=/web/build,target=/src/internal/adapter/primary/web/dist \
     --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
+    --mount=type=secret,id=build_ca \
+    if [ -r /run/secrets/build_ca ]; then export SSL_CERT_FILE=/run/secrets/build_ca; fi && \
+    source_time= && \
+    if [ -n "${SOURCE_DATE_EPOCH}" ]; then source_time=$(date -u -d "@${SOURCE_DATE_EPOCH}" +%Y-%m-%dT%H:%M:%SZ); fi && \
     CGO_ENABLED=0 GOOS=linux go build \
-    -trimpath -tags embedweb \
-    -ldflags="-s -w -X main.Version=${VERSION} -X main.Commit=${COMMIT} -X main.BuildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    -trimpath -buildvcs=false -tags embedweb \
+    -ldflags="-s -w -X main.Version=${VERSION} -X main.Commit=${COMMIT} -X main.BuildTime=${source_time}" \
     -o /out/cairn ./cmd/server
 
 # ---- stage 4: distroless runtime -------------------------------------------
@@ -75,5 +83,6 @@ COPY --from=build /out/cairn /usr/local/bin/cairn
 # 65532 = the `nonroot` user baked into the distroless image.
 USER 65532:65532
 EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=6s --start-period=60s CMD ["/usr/local/bin/cairn", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/cairn"]
 CMD ["serve"]

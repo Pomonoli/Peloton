@@ -25,12 +25,13 @@ type fakeQueue struct {
 	port.ImportQueueRepo
 	failedExtID  string
 	failedReason string
+	err          error
 }
 
 func (f *fakeQueue) MarkFailedByExternalID(_ context.Context, _ domain.ExternalAccountID, _ domain.ImportItemType, externalID, reason string) error {
 	f.failedExtID = externalID
 	f.failedReason = reason
-	return nil
+	return f.err
 }
 
 // fakeBlobStore serves one object and records Get/Delete keys.
@@ -92,6 +93,14 @@ func TestRouteJobResult_WorkerFailureFailsQueueItem(t *testing.T) {
 	}
 	if want := "worker: result_too_large: payload exceeds max object size"; q.failedReason != want {
 		t.Fatalf("reason = %q; want %q", q.failedReason, want)
+	}
+	q.err = errors.New("database temporarily unavailable")
+	err = routeJobResult(t.Context(), app, testLogger(), port.Message{
+		Subject: "cairn.results.fetch_source.strava",
+		Body:    body,
+	})
+	if !errors.Is(err, q.err) {
+		t.Fatalf("failed queue write must retry, got %v", err)
 	}
 }
 

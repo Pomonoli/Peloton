@@ -320,6 +320,9 @@ func newApp(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config, logger 
 	wireOIDCLogin(app, cfg)
 
 	if err := wireAppBlobStore(ctx, app, cfg, logger); err != nil {
+		if app.NATSBus != nil {
+			app.NATSBus.Close()
+		}
 		return nil, err
 	}
 	if app.BlobStore != nil {
@@ -659,6 +662,13 @@ func wireAppNATS(ctx context.Context, app *App, cfg *config.Config, logger *slog
 	if err != nil {
 		return err
 	}
+	defer func() {
+		if app.NATSBus == nil {
+			bus.Close()
+		}
+	}()
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 
 	// Stream / KV / Object-Store bootstrap. Idempotent — see
 	// docs/architecture.md §2 for the configs.
@@ -742,6 +752,8 @@ func wireAppBlobStore(ctx context.Context, app *App, cfg *config.Config, logger 
 	if err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	// Create the configured bucket (CAIRN_STORAGE_BUCKET) if it's missing —
 	// part of core bootstrap so a fresh deployment needs no out-of-band step.
 	if err := bs.EnsureBucket(ctx); err != nil {
@@ -752,7 +764,6 @@ func wireAppBlobStore(ctx context.Context, app *App, cfg *config.Config, logger 
 	}
 	app.BlobStore = bs
 	logger.Info("blob store wired",
-		"endpoint", cfg.Storage.Endpoint,
 		"bucket", cfg.Storage.Bucket,
 		"path_style", cfg.Storage.UsePathStyle)
 	return nil
@@ -780,7 +791,7 @@ func wireAppGeocoder(app *App, cfg *config.Config, logger *slog.Logger) {
 	}
 	geocoder := geocodeadapter.New(cfg.Geocoder)
 	app.ComputeStartPlace = geocodeuc.NewComputeStartPlace(app.Activities, app.Streams, geocoder, logger)
-	logger.Info("geocoder wired", "url", cfg.Geocoder.URL, "min_interval", cfg.Geocoder.MinInterval)
+	logger.Info("geocoder wired", "min_interval", cfg.Geocoder.MinInterval)
 }
 
 // wireAppViews builds the read-side use cases REST and Connect both render from.

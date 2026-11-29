@@ -120,6 +120,11 @@ func TestCLI_MigrateRotateServe(t *testing.T) {
 			t.Errorf("GET %s: %d, want %d", p, resp.StatusCode, want)
 		}
 	}
+	for _, args := range [][]string{{"healthcheck"}, {"healthcheck", "--ready"}} {
+		if err := runCLI(ctx, args...); err != nil {
+			t.Fatalf("cairn %v: %v", args, err)
+		}
+	}
 	cancel()
 	select {
 	case err := <-done:

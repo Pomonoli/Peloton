@@ -5,7 +5,7 @@
 #
 #   * Postgres 17 + TimescaleDB + PostGIS  (data plane)
 #   * Silo                                  (S3-compatible blob store, MinIO fork)
-#   * NATS 2.14 with JetStream              (worker control plane + job bus)
+#   * NATS with JetStream                   (worker control plane + job bus)
 #
 # Explicitly NOT included:
 #
@@ -37,6 +37,12 @@
 
 name: peloton-dev
 
+x-logging: &bounded-logging
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 networks:
   cairn:
     driver: bridge
@@ -57,6 +63,7 @@ services:
     # a concrete tag.
     image: timescale/timescaledb-ha:pg17-ts2.27@sha256:4f61167e11c7c95bedf96433c720d671a53aa29ad7f52b142b529a6d0e9f0b20
     restart: unless-stopped
+    logging: *bounded-logging
     networks: [cairn]
     environment:
       POSTGRES_USER: cairn
@@ -68,7 +75,7 @@ services:
     volumes:
       - postgres_data:/home/postgres/pgdata/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U cairn -d cairn"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U cairn -d cairn"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -83,6 +90,7 @@ services:
     # format, so the service name and volume stay `minio`.
     image: pgsty/silo:RELEASE.2026-11-12T00-00-00Z@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
     restart: unless-stopped
+    logging: *bounded-logging
     networks: [cairn]
     command: server /data --console-address ":9001"
     environment:
@@ -94,7 +102,7 @@ services:
     volumes:
       - minio_data:/data
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      test: ["CMD", "curl", "--noproxy", "*", "-fsS", "http://127.0.0.1:9000/minio/health/ready"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -108,6 +116,7 @@ services:
   nats:
     image: nats:2.15.3-alpine@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a
     restart: unless-stopped
+    logging: *bounded-logging
     networks: [cairn]
     # docker/nats.conf sets max_payload: 8MB (no CLI flag exists for it) — long
     # activity streams exceed the 1 MiB default JobResult size. It also enables
@@ -121,7 +130,7 @@ services:
       # ",z" relabels for SELinux hosts (Fedora + rootless podman); no-op elsewhere.
       - ./docker/nats.conf:/etc/nats/nats.conf:ro,z
     healthcheck:
-      test: ["CMD-SHELL", "wget --quiet --tries=1 --spider http://localhost:8222/healthz || exit 1"]
+      test: ["CMD", "wget", "-Y", "off", "-qO", "/dev/null", "http://127.0.0.1:8222/healthz?js-enabled-only=true"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -135,6 +144,7 @@ services:
   mailpit:
     image: axllent/mailpit:v1.34@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e
     restart: unless-stopped
+    logging: *bounded-logging
     networks: [cairn]
     ports:
       - "127.0.0.1:1025:1025"  # SMTP

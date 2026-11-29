@@ -34,13 +34,14 @@ type fetchSourceJobBody struct {
 // RunQueueProcessor drains the persisted import queue, paced and
 // rate-limit-aware, until ctx ends. Items stay in_progress until the result
 // router marks them done.
-func (u *Imports) RunQueueProcessor(ctx context.Context) {
+func (u *Imports) RunQueueProcessor(ctx context.Context, connected func() bool) {
 	log := u.log().With("component", "import_queue_processor")
 	log.Info("import queue processor started", "tick", queueProcessorTick)
 	ticker := time.NewTicker(queueProcessorTick)
 	defer ticker.Stop()
 	reap := time.NewTicker(queueStaleReapEvery)
 	defer reap.Stop()
+	u.ReapStale(ctx, log)
 
 	for {
 		select {
@@ -50,6 +51,9 @@ func (u *Imports) RunQueueProcessor(ctx context.Context) {
 		case <-reap.C:
 			u.ReapStale(ctx, log)
 		case <-ticker.C:
+			if !connected() {
+				continue
+			}
 			accts, err := u.Queue.AccountsWithPending(ctx, 100)
 			if err != nil {
 				log.Warn("scan pending accounts failed", "error", err)

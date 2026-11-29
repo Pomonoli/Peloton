@@ -2,7 +2,6 @@ package connect
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -72,7 +71,7 @@ func (f *fakeBlobs) PresignUpload(_ context.Context, key string, opts port.Presi
 func (f *fakeBlobs) Get(_ context.Context, key string) ([]byte, string, error) {
 	b, ok := f.objects[key]
 	if !ok {
-		return nil, "", errors.New("no such key")
+		return nil, "", domain.ErrNotFound
 	}
 	return b, "application/octet-stream", nil
 }

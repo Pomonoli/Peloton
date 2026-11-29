@@ -11,16 +11,10 @@ import (
 	authuc "github.com/opencairn-org/cairn-core/internal/usecase/auth"
 )
 
-// acctIsHTTPS reports whether the request arrived over TLS, directly or via
-// a reverse proxy that set X-Forwarded-Proto=https.
-func acctIsHTTPS(r *http.Request) bool {
-	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
-}
-
 // acctCookieSecure is the Secure attribute: always behind an https public URL,
 // otherwise per request so plain-http dev keeps its cookies.
 func acctCookieSecure(r *http.Request, always bool) bool {
-	return always || acctIsHTTPS(r)
+	return always || RequestIsHTTPS(r)
 }
 
 // acctSetSessionCookie sets the session cookie; Max-Age wins over a wrong client clock, Expires is the fallback.

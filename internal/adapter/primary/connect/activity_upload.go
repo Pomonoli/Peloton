@@ -83,8 +83,11 @@ func (s *ActivityServer) UploadActivity(ctx context.Context, req *v1.UploadActiv
 		return nil, connectrpc.NewError(connectrpc.CodeNotFound, "unknown blob_id")
 	}
 	raw, _, err := s.Blobs.Get(ctx, key)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil, connectrpc.NewError(connectrpc.CodeNotFound, "blob not uploaded yet")
+	}
 	if err != nil {
-		return nil, connectError(connectrpc.CodeNotFound, fmt.Errorf("blob not uploaded yet: %w", err))
+		return nil, connectrpc.NewError(connectrpc.CodeUnavailable, "Original file storage is temporarily unavailable. Retry the upload later.")
 	}
 	filename := req.GetFilename()
 	if filename == "" {

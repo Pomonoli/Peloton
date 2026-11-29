@@ -89,7 +89,7 @@ func (b *Bus) Health() (bool, string) {
 	if nc == nil || !nc.IsConnected() {
 		return false, "not connected"
 	}
-	return true, "connected to " + nc.ConnectedUrl()
+	return true, "connected"
 }
 
 // presenceHeartbeat is the worker presence record in the presence bucket.

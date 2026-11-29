@@ -99,11 +99,10 @@ func runServe(cmd *cobra.Command, _ []string) error {
 	if err := serveBootstrapAdmin(ctx, app, cfg, logger); err != nil {
 		return err
 	}
+	return serveRunHTTP(ctx, app, pool, cfg, logger)
+}
 
-	// ------------------------------------------------------------------
-	// HTTP server: health, REST, Connect-RPC, embedded UI
-	// ------------------------------------------------------------------
-
+func serveRunHTTP(ctx context.Context, app *App, pool *pgxpool.Pool, cfg *config.Config, logger *slog.Logger) error {
 	mux := http.NewServeMux()
 	secureCookiesAlways = strings.HasPrefix(strings.ToLower(cfg.HTTP.PublicBaseURL), "https://")
 	serveMountCore(mux, app, pool, cfg, logger)
@@ -114,11 +113,16 @@ func runServe(cmd *cobra.Command, _ []string) error {
 	// Subscriptions/watchers are closed in reverse start order on return.
 	var cleanup serveCleanup
 	defer cleanup.run()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	if err := serveStartBusHandlers(ctx, app, logger, &cleanup); err != nil {
 		return err
 	}
 	if err := serveStartPipelines(ctx, app, logger, &cleanup); err != nil {
 		return err
+	}
+	if err := app.Maintenance.Start(ctx); err != nil {
+		return fmt.Errorf("start maintenance runner: %w", err)
 	}
 	serveStartBackgroundLoops(ctx, app, cfg, logger)
 
@@ -131,6 +135,8 @@ func serveOpenDatabase(ctx context.Context, cfg *config.Config, logger *slog.Log
 		"max_conns", cfg.Database.MaxConns,
 		"min_conns", cfg.Database.MinConns,
 	)
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
 
 	pool, err := db.Open(ctx, db.Config{
 		URL:                      cfg.Database.URL,
@@ -165,17 +171,20 @@ func serveBootstrapAdmin(ctx context.Context, app *App, cfg *config.Config, logg
 		logger.Warn("bootstrap admin: no admin exists and CAIRN_INSTANCE_BOOTSTRAP_ADMIN_EMAIL/PASSWORD are unset; " +
 			"the instance has no way to sign in")
 	case admin.BootstrapAdminCreated:
-		logger.Info("bootstrap admin: created initial admin user",
-			"user_id", bootRes.CreatedUser.ID,
-			"email", bootRes.CreatedUser.Email,
-			"username", bootRes.CreatedUser.Username,
-		)
+		logger.Info("bootstrap admin: created initial admin user")
 	}
 	return nil
 }
 
 // serveReadyzHandler reports whether every wired dependency is reachable.
 func serveReadyzHandler(pool *pgxpool.Pool, app *App) http.HandlerFunc {
+	probes := map[string]func(context.Context) error{"postgres": pool.Ping}
+	if app.NATSBus != nil {
+		probes["nats"] = app.NATSBus.Probe
+	}
+	if app.BlobStore != nil {
+		probes["blob_store"] = app.BlobStore.Healthy
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Ready means: every wired dependency is reachable. Orchestrators route
 		// traffic on this, so a half-up instance (DB ok but NATS/S3 down) must
@@ -183,42 +192,36 @@ func serveReadyzHandler(pool *pgxpool.Pool, app *App) http.HandlerFunc {
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()
 
-		checks, ok := serveReadyzChecks(ctx, pool, app)
+		checks, ok := serveReadyzChecks(ctx, probes)
 
 		status := http.StatusOK
 		if !ok {
 			status = http.StatusServiceUnavailable
 		}
+		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, status, map[string]any{"ready": ok, "checks": checks})
 	}
 }
 
-// serveReadyzChecks probes postgres plus NATS/S3 when wired.
-func serveReadyzChecks(ctx context.Context, pool *pgxpool.Pool, app *App) (map[string]string, bool) {
-	checks := map[string]string{}
-	ok := true
-	fail := func(name string) {
+// Probe concurrently so a down dependency doesn't consume another's budget.
+func serveReadyzChecks(ctx context.Context, probes map[string]func(context.Context) error) (map[string]string, bool) {
+	type result struct {
+		name string
+		err  error
+	}
+	checks := make(map[string]string, len(probes))
+	results := make(chan result, len(probes))
+	for name, probe := range probes {
 		checks[name] = "unavailable"
-		ok = false
+		go func() { results <- result{name: name, err: probe(ctx)} }()
 	}
-
-	if err := pool.Ping(ctx); err != nil {
-		fail("postgres")
-	} else {
-		checks["postgres"] = "ok"
-	}
-	if app.NATSBus != nil {
-		if app.NATSBus.Conn().IsConnected() {
-			checks["nats"] = "ok"
+	ok := true
+	for range probes {
+		r := <-results
+		if r.err == nil {
+			checks[r.name] = "ok"
 		} else {
-			fail("nats")
-		}
-	}
-	if app.BlobStore != nil {
-		if err := app.BlobStore.Healthy(ctx); err != nil {
-			fail("blob_store")
-		} else {
-			checks["blob_store"] = "ok"
+			ok = false
 		}
 	}
 	return checks, ok
@@ -227,6 +230,7 @@ func serveReadyzChecks(ctx context.Context, pool *pgxpool.Pool, app *App) (map[s
 // serveMountCore mounts health, admin ops, webhooks and sign-in.
 func serveMountCore(mux *http.ServeMux, app *App, pool *pgxpool.Pool, cfg *config.Config, logger *slog.Logger) {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusOK)
 		_, _ = fmt.Fprintln(w, "ok")
 	})
@@ -320,12 +324,12 @@ func serveMountPlatform(mux *http.ServeMux, app *App, logger *slog.Logger) {
 		writeJSON(w, http.StatusOK, map[string]any{"version": v, "commit": c, "build_time": t})
 	})
 
-	// Prometheus metrics (unauthenticated scrape endpoint).
+	// Prometheus metrics for operators.
 	{
 		v, c, _ := buildInfo()
 		setBuildInfoMetric(v, c)
 	}
-	mux.Handle("GET /metrics", metricsHandler())
+	mux.Handle("GET /metrics", metricsHandler(restAuth(app)))
 
 	// Connect-RPC handlers under /cairn.v1.*/ — the user-facing surface
 	// the SvelteKit frontend and (eventually) mobile/third-party clients
@@ -593,10 +597,6 @@ func serveStartBackgroundLoops(ctx context.Context, app *App, cfg *config.Config
 		goSupervised(ctx, logger, "runWorkerPresenceWatcher", func(ctx context.Context) { runWorkerPresenceWatcher(ctx, logger, app) })
 	}
 
-	// Admin-triggered maintenance jobs run one at a time for the server's lifetime.
-	if app.Maintenance != nil {
-		app.Maintenance.Start(ctx)
-	}
 	if app.TrainingStressBackfill != nil {
 		goSupervised(ctx, logger, "training stress backfill", func(ctx context.Context) {
 			app.TrainingStressBackfill.Run(ctx, logger)
@@ -673,6 +673,9 @@ func serveListen(ctx context.Context, srv *http.Server, cfg *config.Config, logg
 		defer cancelShutdown()
 		if err := srv.Shutdown(shutdownCtx); err != nil {
 			logger.Warn("http shutdown returned error", "error", err)
+			if err := srv.Close(); err != nil {
+				logger.Warn("http close returned error", "error", err)
+			}
 		}
 		return nil
 	}

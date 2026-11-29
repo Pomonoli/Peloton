@@ -9,6 +9,7 @@ import (
 )
 
 type clientIPKey struct{}
+type forwardedHTTPSKey struct{}
 
 // WithTrustedProxies resolves the closest untrusted address in the forwarding
 // chain for requests that arrived from a configured proxy.
@@ -24,10 +25,22 @@ func WithTrustedProxies(trusted []netip.Prefix, next http.Handler) http.Handler 
 				forwarded = r.Header.Values("X-Real-IP")
 			}
 			ip = forwardedClientIP(forwarded, trusted, ip)
-			r = r.WithContext(context.WithValue(r.Context(), clientIPKey{}, ip.String()))
+			ctx := context.WithValue(r.Context(), clientIPKey{}, ip.String())
+			// The nearest proxy must overwrite the scheme with one value.
+			proto := r.Header.Values("X-Forwarded-Proto")
+			if len(proto) == 1 && strings.EqualFold(proto[0], "https") {
+				ctx = context.WithValue(ctx, forwardedHTTPSKey{}, true)
+			}
+			r = r.WithContext(ctx)
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// RequestIsHTTPS recognizes direct TLS and the scheme from a trusted peer.
+func RequestIsHTTPS(r *http.Request) bool {
+	forwarded, _ := r.Context().Value(forwardedHTTPSKey{}).(bool)
+	return r.TLS != nil || forwarded
 }
 
 // ClientIP returns the canonical address for rate limiting and audit.

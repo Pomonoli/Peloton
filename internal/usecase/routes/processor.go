@@ -134,7 +134,7 @@ func (p *Processor) Run(ctx context.Context, log *slog.Logger) {
 		}
 		if err != nil && ctx.Err() == nil {
 			log.Warn("recorded route processing", "error", err)
-			delay = time.Second
+			delay = 5 * time.Second
 		}
 		timer := time.NewTimer(delay)
 		select {

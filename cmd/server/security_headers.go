@@ -1,6 +1,11 @@
 package main
 
-import "net/http"
+import (
+	"net/http"
+	"strings"
+
+	"github.com/opencairn-org/cairn-core/internal/adapter/primary/rest"
+)
 
 // securityHeaders wraps the mux with baseline hardening headers applied to
 // every response. These are cheap, broadly-compatible defenses; the reverse
@@ -20,9 +25,22 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		// Enforce HTTPS once the connection is already secure. Harmless over
 		// plaintext dev (the header is ignored by browsers on http://).
-		if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+		if rest.RequestIsHTTPS(r) {
 			h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		}
+		if privateByDefault(r.URL.Path) {
+			h.Set("Cache-Control", "private, no-store")
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// Public catalog responses can opt into caching in their own handlers.
+func privateByDefault(path string) bool {
+	for _, prefix := range []string{"/api/", "/cairn.v1.", "/auth/", "/oauth/", "/share/", "/content/"} {
+		if strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+	return false
 }

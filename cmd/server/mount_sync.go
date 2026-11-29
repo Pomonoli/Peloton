@@ -81,7 +81,7 @@ func mountRestWebhooks(mux *http.ServeMux, app *App, logger *slog.Logger) {
 
 // runImportQueueProcessor drains the persisted import queue until ctx ends.
 func runImportQueueProcessor(ctx context.Context, logger *slog.Logger, app *App) {
-	syncImports(app, logger).RunQueueProcessor(ctx)
+	syncImports(app, logger).RunQueueProcessor(ctx, app.NATSBus.Conn().IsConnected)
 }
 
 // startAccountLookupHandler answers workers resolving a webhook's provider

@@ -22,7 +22,7 @@ var secureCookiesAlways bool
 // cookieSecure is the Secure cookie attribute: always behind an https public URL, otherwise
 // per request so plain-http dev (http://localhost:8080) keeps its cookies.
 func cookieSecure(r *http.Request) bool {
-	return secureCookiesAlways || r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	return secureCookiesAlways || rest.RequestIsHTTPS(r)
 }
 
 func setSessionCookie(w http.ResponseWriter, r *http.Request, token string, expiresAt time.Time) {

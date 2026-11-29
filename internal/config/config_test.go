@@ -130,7 +130,7 @@ func TestLoadDefaultsAndPrefixedKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg.NATS.Username != "u" || cfg.Auth.Argon2Threads != 4 || cfg.NATS.MaxReconnects != -1 ||
-		cfg.Auth.SessionTTL != 720*time.Hour || !cfg.Storage.UsePathStyle || len(cfg.Instance.TrustedProxies) != 0 {
+		cfg.Auth.SessionTTL != 720*time.Hour || !cfg.Storage.UsePathStyle || len(cfg.HTTP.TrustedProxies) != 0 {
 		t.Errorf("cfg = %+v", cfg)
 	}
 }

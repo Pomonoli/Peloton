@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net/url"
 	"os"
 	"runtime/debug"
 	"sync"
@@ -114,7 +115,11 @@ func NewBus(ctx context.Context, cfg config.NATSConfig, logger *slog.Logger) (*B
 	}
 	nc, err := nats.Connect(cfg.URL, opts...)
 	if err != nil {
-		return nil, fmt.Errorf("nats: connect %s: %w", cfg.URL, err)
+		var parseErr *url.Error
+		if errors.As(err, &parseErr) && parseErr.Op == "parse" {
+			return nil, errors.New("nats: invalid CAIRN_NATS_URL")
+		}
+		return nil, fmt.Errorf("nats: connect: %w", err)
 	}
 	js, err := jetstream.New(nc)
 	if err != nil {
@@ -122,7 +127,6 @@ func NewBus(ctx context.Context, cfg config.NATSConfig, logger *slog.Logger) (*B
 		return nil, fmt.Errorf("nats: create jetstream context: %w", err)
 	}
 	logger.Info("nats: connected",
-		"url", cfg.URL,
 		"client_name", cfg.ClientName,
 		"cluster", cfg.ClusterName,
 	)
@@ -139,20 +143,21 @@ func NewBus(ctx context.Context, cfg config.NATSConfig, logger *slog.Logger) (*B
 	}, nil
 }
 
-// Close drains pending messages and tears down the connection.
-// Safe to call multiple times.
+// Close tears down the connection after the caller has stopped its consumers.
+// The connection pointer stays valid for handlers still exiting on shutdown.
 func (b *Bus) Close() {
-	if b.conn == nil {
-		return
+	if b.conn != nil {
+		b.conn.Close()
 	}
-	// Drain blocks until pending publishes flush and subscriptions
-	// finish processing. Bounded by the connection drain timeout.
-	if err := b.conn.Drain(); err != nil {
-		b.logger.Warn("nats: drain failed", "error", err)
+}
+
+// Probe checks the JetStream job stream with a round trip to the broker.
+func (b *Bus) Probe(ctx context.Context) error {
+	if !b.conn.IsConnected() {
+		return nats.ErrDisconnected
 	}
-	// After Drain, Close releases socket + goroutines.
-	b.conn.Close()
-	b.conn = nil
+	_, err := b.js.Stream(ctx, StreamJobs)
+	return err
 }
 
 // Conn returns the underlying *nats.Conn for adapters within this package
@@ -578,14 +583,13 @@ func buildConnectOpts(cfg config.NATSConfig, logger *slog.Logger) ([]nats.Option
 		nats.Timeout(cfg.ConnectTimeout),
 		nats.MaxReconnects(cfg.MaxReconnects),
 		nats.ReconnectWait(cfg.ReconnectWait),
-		nats.RetryOnFailedConnect(true),
 		nats.DisconnectErrHandler(func(_ *nats.Conn, err error) {
 			if err != nil {
 				logger.Warn("nats: disconnected", "error", err)
 			}
 		}),
-		nats.ReconnectHandler(func(c *nats.Conn) {
-			logger.Info("nats: reconnected", "url", c.ConnectedUrl())
+		nats.ReconnectHandler(func(_ *nats.Conn) {
+			logger.Info("nats: reconnected")
 		}),
 		nats.ErrorHandler(func(_ *nats.Conn, sub *nats.Subscription, err error) {
 			subject := ""

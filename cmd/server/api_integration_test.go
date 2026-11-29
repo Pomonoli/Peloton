@@ -27,6 +27,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	workerv1 "github.com/opencairn-org/cairn-core/gen/proto/cairn/worker/v1"
 	"github.com/opencairn-org/cairn-core/internal/config"
 	"github.com/opencairn-org/cairn-core/internal/db"
 	"github.com/opencairn-org/cairn-core/internal/domain"
@@ -293,6 +294,17 @@ func (c *itestClient) rpc(procedure string, body any, want ...int) {
 
 func (c *itestClient) upload(filename string, content []byte) map[string]any {
 	c.env.t.Helper()
+	status, raw := c.uploadResponse(filename, content)
+	if status != http.StatusOK {
+		c.env.t.Fatalf("upload %s: %d %s", filename, status, raw)
+	}
+	var m map[string]any
+	_ = json.Unmarshal(raw, &m)
+	return m
+}
+
+func (c *itestClient) uploadResponse(filename string, content []byte) (int, []byte) {
+	c.env.t.Helper()
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
 	fw, err := mw.CreateFormFile("file", filename)
@@ -309,12 +321,7 @@ func (c *itestClient) upload(filename string, content []byte) map[string]any {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		c.env.t.Fatalf("upload %s: %d %s", filename, resp.StatusCode, raw)
-	}
-	var m map[string]any
-	_ = json.Unmarshal(raw, &m)
-	return m
+	return resp.StatusCode, raw
 }
 
 // gpxRide renders a 20-minute 1 Hz track heading north-east from a start point.
@@ -342,6 +349,47 @@ func gpxRideAtInterval(start time.Time, interval time.Duration) []byte {
 func str(m map[string]any, k string) string {
 	s, _ := m[k].(string)
 	return s
+}
+
+type uploadTestArchive struct {
+	port.BlobStore
+	err     error
+	objects map[string][]byte
+}
+
+func (a *uploadTestArchive) Put(_ context.Context, key string, data []byte, _ string) error {
+	if a.err != nil {
+		return a.err
+	}
+	a.objects[key] = bytes.Clone(data)
+	return nil
+}
+
+func TestAPI_UploadRetriesOriginalStorageFailure(t *testing.T) {
+	env := newITestEnv(t)
+	rider := env.user("archive-rider", domain.UserRoleUser)
+	ride := gpxRide(time.Date(2026, 5, 3, 7, 0, 0, 0, time.UTC))
+	archive := &uploadTestArchive{err: errors.New("fixture storage failure"), objects: make(map[string][]byte)}
+	env.app.BlobStore = archive
+	status, body := rider.uploadResponse("ride.gpx", ride)
+	if status != http.StatusServiceUnavailable || bytes.Contains(body, []byte("fixture storage failure")) {
+		t.Fatalf("failed upload returned %d %s", status, body)
+	}
+	var count int
+	if err := env.pool.QueryRow(t.Context(), "SELECT count(*) FROM activities WHERE user_id=$1", rider.userID.UUID()).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("failed archive created %d activities, error %v", count, err)
+	}
+	archive.err = nil
+	first := rider.upload("ride.gpx", ride)
+	second := rider.upload("ride-copy.gpx", ride)
+	if str(first, "source_id") != str(second, "source_id") || str(first, "activity_id") != str(second, "activity_id") {
+		t.Fatalf("retry changed the activity or source: %v %v", first, second)
+	}
+	sourceID := domain.SourceID(uuid.MustParse(str(first, "source_id")))
+	source, err := env.app.Activities.GetSource(t.Context(), sourceID)
+	if err != nil || len(archive.objects) != 1 || !bytes.Equal(archive.objects[source.RawBlobID], ride) || source.RawSizeBytes != int64(len(ride)) {
+		t.Fatalf("archive was not recorded with the source: %v", err)
+	}
 }
 
 func TestAPI_IdenticalUploadsBelongToEachUser(t *testing.T) {
@@ -378,7 +426,7 @@ func TestAPI_EndToEnd(t *testing.T) {
 
 	// Public surface.
 	for _, p := range []string{
-		"/healthz", "/readyz", "/api/version", "/metrics",
+		"/healthz", "/readyz", "/api/version",
 		"/.well-known/oauth-authorization-server", "/.well-known/oauth-protected-resource",
 		"/.well-known/oauth-protected-resource/mcp",
 	} {
@@ -387,6 +435,11 @@ func TestAPI_EndToEnd(t *testing.T) {
 	// Absent discovery documents are 404, not the SPA.
 	anon.do(http.MethodGet, "/.well-known/openid-configuration", nil, http.StatusNotFound)
 	anon.do(http.MethodGet, "/api/overview", nil, http.StatusUnauthorized)
+	anon.do(http.MethodGet, "/metrics", nil, http.StatusUnauthorized)
+	alice.do(http.MethodGet, "/metrics", nil, http.StatusForbidden)
+	if body := adm.do(http.MethodGet, "/metrics", nil, http.StatusOK); !bytes.Contains(body, []byte("cairn_build_info")) {
+		t.Fatal("administrator scrape is missing build metrics")
+	}
 	anon.rpc("/cairn.v1.AuthService/GetLoginMethods", nil, http.StatusOK)
 	anon.rpc("/cairn.v1.ActivityService/ListActivities", nil, http.StatusUnauthorized)
 	for _, path := range []string{"/api/instance/features", "/api/feed/home", "/api/clubs", "/api/notifications/preferences", "/api/profile/visibility"} {
@@ -818,6 +871,19 @@ func TestAPI_EndToEnd(t *testing.T) {
 	// Deletions last.
 	alice.do(http.MethodPost, "/auth/logout", nil)
 	alice.do(http.MethodGet, "/api/overview", nil, http.StatusUnauthorized)
+}
+
+func TestReconcileResultRetriesTransientDatabaseError(t *testing.T) {
+	env := newITestEnv(t)
+	subject := "cairn.results.reconcile.strava." + uuid.NewString()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := processJobResult(ctx, env.app, testLogger(), subject, &workerv1.JobResult{}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("failed watermark write must retry, got %v", err)
+	}
+	if err := processJobResult(t.Context(), env.app, testLogger(), subject, &workerv1.JobResult{}); err != nil {
+		t.Fatalf("removed account should not retry, got %v", err)
+	}
 }
 
 // itestConnections links a Strava account through a fake token endpoint and a Garmin credential account.
