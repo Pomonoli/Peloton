@@ -22,7 +22,10 @@
 </script>
 
 <svelte:head
-	><title>{m.activity_streams_title()} · {a.title || m.ride_activity()}</title></svelte:head
+	><title
+		>{m.activity_streams_title()} · {a.title ||
+			(a.type === 'run' ? m.sport_run_activity : m.ride_activity)()}</title
+	></svelte:head
 >
 
 <section class="space-y-3">
@@ -30,7 +33,7 @@
 		<a
 			href={memberURL(`/activities/${a.id}`, data.activityOwner)}
 			class="inline-flex min-h-11 items-center text-sm wrap-anywhere text-accent-300 hover:underline"
-			>← {a.title || m.ride_activity()}</a
+			>← {a.title || (a.type === 'run' ? m.sport_run_activity : m.ride_activity)()}</a
 		>
 		<h1 class="page-title">{m.activity_streams_title()}</h1>
 	</header>

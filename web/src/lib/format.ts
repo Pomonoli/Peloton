@@ -148,16 +148,16 @@ export function formatPower(w: number | null | undefined): string {
 
 // ---- Date / time, honouring the user's explicit format choices ----
 
-function formatDatePart(d: Date): string {
+function formatDatePart(d: Date, timeZone?: string): string {
 	switch (prefs.dateFormat) {
 		case 'iso':
-			return d.toLocaleDateString('sv-SE'); // YYYY-MM-DD
+			return d.toLocaleDateString('sv-SE', { timeZone }); // YYYY-MM-DD
 		case 'us':
-			return d.toLocaleDateString('en-US'); // M/D/YYYY
+			return d.toLocaleDateString('en-US', { timeZone }); // M/D/YYYY
 		case 'eu':
-			return d.toLocaleDateString('de-DE'); // DD.MM.YYYY
+			return d.toLocaleDateString('de-DE', { timeZone }); // DD.MM.YYYY
 		default:
-			return d.toLocaleDateString(intlLocale(), { dateStyle: 'medium' });
+			return d.toLocaleDateString(intlLocale(), { dateStyle: 'medium', timeZone });
 	}
 }
 
@@ -186,7 +186,9 @@ export function formatDate(
 }
 
 export function formatDateOnly(iso: string): string {
-	return formatDatePart(new Date(iso));
+	// Date-only inputs are stored as calendar days. Timestamp inputs still
+	// display the local calendar day of the event.
+	return formatDatePart(new Date(iso), /^\d{4}-\d{2}-\d{2}$/.test(iso) ? 'UTC' : undefined);
 }
 
 export function formatRelativeDate(iso: string): string {

@@ -12,7 +12,11 @@
 	const track = $derived(data.mapTrack);
 </script>
 
-<svelte:head><title>{m.detail_section_route()} · {a.title || m.ride_activity()}</title></svelte:head
+<svelte:head
+	><title
+		>{m.detail_section_route()} · {a.title ||
+			(a.type === 'run' ? m.sport_run_activity : m.ride_activity)()}</title
+	></svelte:head
 >
 
 <section class="flex min-h-[min(25rem,75dvh)] flex-col gap-3">
@@ -22,7 +26,7 @@
 				href={memberURL(`/activities/${a.id}`, data.activityOwner)}
 				class="inline-flex min-h-11 items-center text-sm wrap-anywhere text-accent-300 hover:underline"
 			>
-				← {a.title || m.ride_activity()}
+				← {a.title || (a.type === 'run' ? m.sport_run_activity : m.ride_activity)()}
 			</a>
 			<h1 class="page-title">{m.detail_section_route()}</h1>
 		</div>

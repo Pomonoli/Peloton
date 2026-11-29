@@ -1,11 +1,13 @@
 <script lang="ts">
 	import {
 		ActivityFilter,
+		activitySortLabel,
 		DATE_PRESETS,
 		SORTS,
 		humanize,
 		type ActivityFacets
 	} from '#lib/activity-filter.svelte.js';
+	import { activeSport } from '#lib/sport.js';
 	import { onMount, type Snippet } from 'svelte';
 	import { clients } from '#lib/connect.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -113,7 +115,9 @@
 
 		<!-- Date range: year selector + quick presets + custom bounds. -->
 		<div class="flex flex-wrap items-center gap-2">
-			<span class="mr-1 text-xs font-medium uppercase tracking-wide text-zinc-500">Date</span>
+			<span class="mr-1 text-xs font-medium uppercase tracking-wide text-zinc-500"
+				>{m.activity_filter_date_utc()}</span
+			>
 			{#if (facets?.years ?? []).length > 0}
 				<select
 					bind:value={filter.year}
@@ -138,17 +142,17 @@
 			{/each}
 			<input
 				type="date"
-				bind:value={filter.from}
+				bind:value={filter.fromDay}
 				onchange={() => filter.dateEdited()}
-				aria-label="From date"
+				aria-label={m.activity_filter_from_utc()}
 				class={field}
 			/>
 			<span class="text-xs text-quiet">–</span>
 			<input
 				type="date"
-				bind:value={filter.to}
+				bind:value={filter.throughDay}
 				onchange={() => filter.dateEdited()}
-				aria-label="To date"
+				aria-label={m.activity_filter_through_utc()}
 				class={field}
 			/>
 		</div>
@@ -199,7 +203,10 @@
 							type="number"
 							min="0"
 							placeholder="min"
-							bind:value={filter.ranges[r.key].min}
+							step="any"
+							bind:value={
+								() => filter.rangeValue(r, 'min'), (value) => filter.setRangeValue(r, 'min', value)
+							}
 							aria-label={`${r.label} minimum (${r.unit})`}
 							class="w-20 max-md:flex-1 {field}"
 						/>
@@ -208,7 +215,10 @@
 							type="number"
 							min="0"
 							placeholder="max"
-							bind:value={filter.ranges[r.key].max}
+							step="any"
+							bind:value={
+								() => filter.rangeValue(r, 'max'), (value) => filter.setRangeValue(r, 'max', value)
+							}
 							aria-label={`${r.label} maximum (${r.unit})`}
 							class="w-20 max-md:flex-1 {field}"
 						/>
@@ -229,7 +239,7 @@
 					>
 					<select id="sort" bind:value={filter.sort} class={field}>
 						{#each SORTS as s (s.value)}
-							<option value={s.value}>{s.label}</option>
+							<option value={s.value}>{activitySortLabel(s, activeSport())}</option>
 						{/each}
 					</select>
 				{/if}

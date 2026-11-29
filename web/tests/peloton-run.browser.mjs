@@ -41,6 +41,7 @@ try {
 			const context = await browser.newContext({
 				viewport: { width, height },
 				colorScheme,
+				timezoneId: colorScheme === 'light' ? 'Europe/Brussels' : 'America/Los_Angeles',
 				hasTouch: width < 768
 			});
 			try {
@@ -137,6 +138,9 @@ async function verifySports(context, colorScheme, width) {
 	let slowNextCycling = false;
 	let holdMember;
 	let signedIn = true;
+	let account = { ...user };
+	let merged = false;
+	const reclassified = new Map();
 	await page.route('**/*', async (route) => {
 		const url = new URL(route.request().url());
 		if (url.hostname === 'tiles.openfreemap.org') return route.fulfill({ json: basemap });
@@ -169,20 +173,53 @@ async function verifySports(context, colorScheme, width) {
 		}
 		if (path === '/cairn.v1.AuthService/GetCurrentUser') {
 			return signedIn
-				? route.fulfill({ json: { user, permissions: [] } })
+				? route.fulfill({ json: { user: account, permissions: [] } })
 				: route.fulfill({ status: 401, json: { code: 'unauthenticated' } });
+		}
+		if (path === '/cairn.v1.AuthService/UpdateUserPreferences') {
+			account = { ...account, ...route.request().postDataJSON() };
+			return route.fulfill({ json: { user: account } });
+		}
+		if (path === '/api/activities/manual') {
+			const { type } = route.request().postDataJSON();
+			return route.fulfill({ json: { activity_id: type === 'run' ? 'forest-run' : 'canal-ride' } });
+		}
+		if (path === '/cairn.v1.ActivityService/UpdateActivity') {
+			const { id, type, gearId } = route.request().postDataJSON();
+			reclassified.set(id, { type, gearId });
+			return route.fulfill({ json: {} });
+		}
+		if (path === '/api/review-queue') {
+			const item = (id, title, duplicate_of) => ({
+				id,
+				title,
+				duplicate_of,
+				kind: 'duplicate',
+				type: 'ride',
+				start_time: '2026-01-01T00:45:00Z'
+			});
+			const items = merged
+				? [item('third', 'Third recording', 'first')]
+				: [item('second', 'Second recording', 'first'), item('third', 'Third recording', 'second')];
+			return route.fulfill({ json: { items } });
+		}
+		if (path === '/api/activities/merge') {
+			merged = true;
+			return route.fulfill({ json: { merged: true } });
 		}
 		if (path === '/cairn.v1.ActivityService/GetActivity') {
 			const { id } = route.request().postDataJSON();
 			const member = id.startsWith('nick-');
-			const run = id.endsWith('forest-run');
+			const updated = reclassified.get(id);
+			const run = updated ? updated.type === 'ACTIVITY_TYPE_RUN' : id.endsWith('forest-run');
 			const activity = workoutFor(run, member);
 			return route.fulfill({
 				json: {
 					activity: {
-						id: activity.id,
+						id,
 						title: activity.title,
 						type: run ? 'ACTIVITY_TYPE_RUN' : 'ACTIVITY_TYPE_RIDE',
+						gearId: updated?.gearId ?? (run ? 'run-gear' : 'ride-gear'),
 						userId: member ? nick.id : user.id,
 						startTime: workout.start_time,
 						elapsedDuration: activity.elapsed_duration_s + 's',
@@ -252,7 +289,8 @@ async function verifySports(context, colorScheme, width) {
 					{
 						id: workout.type + '-gear',
 						kind: running ? 'GEAR_KIND_SHOE' : 'GEAR_KIND_BIKE',
-						name: running ? 'Trail shoes' : 'Touring bike'
+						name: running ? 'Trail shoes' : 'Touring bike',
+						purchaseDate: '2026-01-01'
 					}
 				]
 			}
@@ -322,6 +360,7 @@ async function verifySports(context, colorScheme, width) {
 		await seeLayout(page, 'ride');
 		await verifyMemberProfile(page, 'ride', width, (pending) => (holdMember = pending));
 	}
+	if (width === 1440) await verifyFunctionalCorrections(page, colorScheme);
 	assert.deepEqual(errors, []);
 }
 
@@ -453,6 +492,17 @@ async function verifyMemberProfile(page, sport, width, holdMember) {
 	await scopedRequest(page, sport, '/api/routes', () =>
 		navigate('/explore/routes', 'Explore', null)
 	);
+	const routeMain = page.locator('main');
+	await routeMain
+		.getByText(running ? /same runner records it twice/ : /same rider records it twice/)
+		.waitFor();
+	await routeMain
+		.getByText(running ? /frequently run routes/ : /frequently ridden routes/)
+		.waitFor();
+	const localRecord = running ? 'Local record' : 'Local KOM';
+	await page.goto(origin + '/segment/nick-segment' + (running ? '?sport=run' : ''));
+	await page.getByRole('heading', { name: localRecord, exact: true }).waitFor();
+	if (running) assert.equal(await page.getByText(/Local KOM/).count(), 0);
 
 	for (const [label, path] of [
 		['Gear', '/gear'],
@@ -610,4 +660,168 @@ async function seeLayout(page, sport) {
 			.evaluate((el) => getComputedStyle(el).getPropertyValue('--accent-primary').trim()),
 		sport === 'run' ? /^(#10b981|#087456)$/i : /^(#2459ed|#7394ff)$/i
 	);
+}
+
+async function verifyFunctionalCorrections(page, colorScheme) {
+	const main = page.locator('main');
+	const expectFeed = async (predicate, action) => {
+		await Promise.all([
+			page.waitForResponse((response) => {
+				const url = new URL(response.url());
+				return url.pathname === '/api/activities/feed' && predicate(url.searchParams);
+			}),
+			action()
+		]);
+	};
+	await page.goto(origin + '/settings');
+	const units = main.getByLabel('Cycling units');
+	const setUnits = async (unit) => {
+		await Promise.all([
+			page.waitForResponse((response) => response.url().endsWith('/UpdateUserPreferences')),
+			units.selectOption(unit)
+		]);
+		await main.getByText('saved', { exact: true }).waitFor();
+	};
+	const metricFirst = colorScheme === 'light';
+	const initialUnits = metricFirst ? 'metric' : 'imperial';
+	const finalUnits = metricFirst ? 'imperial' : 'metric';
+	const metres = metricFirst ? '50000' : '80467.2';
+	if (!metricFirst) await setUnits(initialUnits);
+	await page.goto(origin + '/activities');
+	await main.getByRole('button', { name: /Ranges/ }).click();
+	const min = main.getByRole('spinbutton', { name: /Distance minimum/ });
+	const max = main.getByRole('spinbutton', { name: /Distance maximum/ });
+	await expectFeed(
+		(query) => query.get('distance_min_m') === metres,
+		() => min.fill('50')
+	);
+	await expectFeed(
+		(query) => query.get('distance_max_m') === '0',
+		() => max.fill('0')
+	);
+	await expectFeed(
+		(query) => !query.has('distance_max_m'),
+		() => max.fill('')
+	);
+	await page.goto(origin + '/settings');
+	await setUnits(finalUnits);
+	await expectFeed(
+		(query) => query.get('distance_min_m') === metres,
+		() => page.goto(origin + '/activities')
+	);
+	assert.ok(Math.abs(Number(await min.inputValue()) - (metricFirst ? 31.0685596 : 80.4672)) < 1e-6);
+	await expectFeed(
+		(query) => query.get('distance_min_m') === metres,
+		() => page.reload()
+	);
+	await expectFeed(
+		(query) => query.get('distance_min_m') === metres && query.get('sort') === 'distance_desc',
+		() => main.getByLabel('Sort', { exact: true }).selectOption('distance_desc')
+	);
+	await expectFeed(
+		(query) => !query.has('distance_min_m'),
+		() => min.fill('')
+	);
+
+	// Leave Cycling set to Imperial, then change only the Run date format.
+	await page.goto(origin + '/settings');
+	if (finalUnits !== 'imperial') await setUnits('imperial');
+	await switchFromMenu(page, 'Peloton Run');
+	await page.goto(origin + '/settings?sport=run');
+	assert.equal(await units.inputValue(), 'imperial');
+	await main.getByText('10.50 km', { exact: true }).waitFor();
+	const [preferenceResponse] = await Promise.all([
+		page.waitForResponse((response) => response.url().endsWith('/UpdateUserPreferences')),
+		main.getByLabel('Date format').selectOption('iso')
+	]);
+	assert.equal(preferenceResponse.request().postDataJSON().units, 'UNIT_SYSTEM_IMPERIAL');
+	await main.getByText('saved', { exact: true }).waitFor();
+	await switchFromMenu(page, 'Peloton Cycling');
+	await page.goto(origin + '/settings');
+	assert.equal(await units.inputValue(), 'imperial');
+	assert.equal(await main.getByLabel('Date format').inputValue(), 'iso');
+	await main.getByText('6.52 mi', { exact: true }).waitFor();
+
+	await page.goto(origin + '/heatmap?sport=run');
+	const from = main.getByLabel('From date (UTC)', { exact: true });
+	const through = main.getByLabel('To date (inclusive, UTC)', { exact: true });
+	if (!(await from.isVisible())) await main.getByRole('button', { name: 'Filters' }).click();
+	await from.fill('2026-12-31');
+	await Promise.all([
+		page.waitForResponse((response) => {
+			const url = new URL(response.url());
+			return (
+				url.pathname === '/api/activities/heatmap/performance' &&
+				url.searchParams.get('from') === '2026-12-31' &&
+				url.searchParams.get('to') === '2027-01-01'
+			);
+		}),
+		through.fill('2026-12-31')
+	]);
+	await expectFeed(
+		(query) => query.get('from') === '2026-12-31' && query.get('to') === '2027-01-01',
+		() => main.getByRole('link', { name: 'View matching activities' }).click()
+	);
+	assert.equal(await through.inputValue(), '2026-12-31');
+
+	for (const [initial, chosen] of [
+		['ride', 'run'],
+		['run', 'ride']
+	]) {
+		await page.goto(origin + '/activities/new?sport=' + initial);
+		const sport = main.locator('#type');
+		const gear = main.locator('#gear');
+		await gear.locator('option[value="' + initial + '-gear"]').waitFor({ state: 'attached' });
+		await gear.selectOption(initial + '-gear');
+		await sport.selectOption(chosen);
+		assert.equal(await gear.inputValue(), '');
+		assert.equal(await gear.locator('option[value="' + initial + '-gear"]').count(), 0);
+		await gear.selectOption(chosen + '-gear');
+		await main.locator('#start-date').fill('2026-01-02');
+		await main.locator('#start-clock').fill('10:00');
+		await main.locator('#dur').fill('30');
+		const [create] = await Promise.all([
+			page.waitForResponse(
+				(response) => new URL(response.url()).pathname === '/api/activities/manual'
+			),
+			main.getByRole('button', { name: 'Create activity' }).click()
+		]);
+		assert.equal(create.request().postDataJSON().gear_id, chosen + '-gear');
+		assert.equal(create.request().postDataJSON().type, chosen);
+		await page.waitForURL(
+			(url) => url.pathname === '/activities/' + (chosen === 'run' ? 'forest-run' : 'canal-ride')
+		);
+
+		const id = initial === 'ride' ? 'canal-ride' : 'forest-run';
+		await page.goto(origin + '/activities/' + id + '/edit?sport=' + initial);
+		assert.equal(await gear.inputValue(), initial + '-gear');
+		await sport.selectOption(chosen);
+		assert.equal(await gear.inputValue(), '');
+		await gear.selectOption(chosen + '-gear');
+		const [update] = await Promise.all([
+			page.waitForResponse((response) => response.url().endsWith('/UpdateActivity')),
+			main.getByRole('button', { name: 'Save', exact: true }).click()
+		]);
+		assert.equal(update.request().postDataJSON().gearId, chosen + '-gear');
+		assert.equal(update.request().postDataJSON().type, 'ACTIVITY_TYPE_' + chosen.toUpperCase());
+		await page.waitForURL((url) => url.pathname === '/activities/' + id);
+	}
+
+	await page.goto(origin + '/review?sport=ride');
+	const second = main.getByRole('listitem').filter({ hasText: 'Second recording' });
+	const third = main.getByRole('listitem').filter({ hasText: 'Third recording' });
+	const duplicate = (id) => third.locator('a[href^="/activities/' + id + '"]');
+	await duplicate('second').waitFor();
+	await second
+		.getByText(colorScheme === 'light' ? '2026-01-01' : '2025-12-31', { exact: true })
+		.waitFor();
+	await second.getByRole('button', { name: 'Merge', exact: true }).click();
+	await duplicate('first').waitFor();
+	assert.equal(await duplicate('second').count(), 0);
+	assert.equal(await second.count(), 0);
+	await page.goto(origin + '/gear?sport=ride');
+	await main
+		.getByText(/2026-01-01/)
+		.first()
+		.waitFor();
 }

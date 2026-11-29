@@ -109,7 +109,10 @@
 </script>
 
 <svelte:head
-	><title>{m.member_similar_routes()} · {a.title || m.ride_activity()}</title></svelte:head
+	><title
+		>{m.member_similar_routes()} · {a.title ||
+			(a.type === 'run' ? m.sport_run_activity : m.ride_activity)()}</title
+	></svelte:head
 >
 
 <section class="space-y-4">
@@ -118,7 +121,7 @@
 			href={memberURL(`/activities/${a.id}`, data.activityOwner)}
 			class="inline-flex min-h-11 items-center text-sm wrap-anywhere text-accent-300 hover:underline"
 		>
-			← {a.title || m.ride_activity()}
+			← {a.title || (a.type === 'run' ? m.sport_run_activity : m.ride_activity)()}
 		</a>
 		<h1 class="page-title">{m.member_similar_routes()}</h1>
 		<p class="mt-1 text-sm text-zinc-400">

@@ -97,7 +97,8 @@
 	$effect(() => {
 		if (data.user) {
 			setPrefs({
-				units: running ? 'metric' : data.user.units,
+				units: data.user.units,
+				running,
 				dateFormat: data.user.dateFormat
 			});
 		}

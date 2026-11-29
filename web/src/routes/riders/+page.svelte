@@ -27,7 +27,7 @@
 	const number = $derived(new Intl.NumberFormat(intlLocale()));
 	const collator = $derived(new Intl.Collator(intlLocale(), { sensitivity: 'base' }));
 	const columns = $derived([
-		{ key: 'name', label: m.riders_name() },
+		{ key: 'name', label: (running ? m.sport_runner : m.riders_name)() },
 		{
 			key: 'cycling_distance_m',
 			label: running ? m.sport_running_distance() : m.friends_cycling_distance()
@@ -93,7 +93,7 @@
 		<div>
 			<h1 class="page-title">{running ? m.sport_runners() : m.friends_title()}</h1>
 			{#if !loading && !failed}<p class="text-xs text-quiet">
-					{m.riders_count({ count: filtered.length })}
+					{(running ? m.runners_count : m.riders_count)({ count: filtered.length })}
 				</p>{/if}
 		</div>
 		<label class="w-full sm:w-64">
@@ -146,7 +146,9 @@
 							>{running ? m.sport_recent_run() : m.friends_recent_ride()}</th
 						>
 						<th scope="col" class="w-10 md:w-12"
-							><span class="sr-only">{m.member_cycling_data()}</span></th
+							><span class="sr-only"
+								>{(running ? m.member_running_data : m.member_cycling_data)()}</span
+							></th
 						>
 					</tr>
 				</thead>
@@ -194,7 +196,7 @@
 								<button
 									type="button"
 									class="grid min-h-11 w-full place-items-center rounded-lg text-accent-300"
-									aria-label={m.riders_details({ name })}
+									aria-label={(running ? m.runners_details : m.riders_details)({ name })}
 									aria-expanded={open}
 									onclick={() => (expanded = open ? '' : member.id)}
 								>

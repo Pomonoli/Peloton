@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { sportHref } from '#lib/sport.js';
+	import { activeSport, sportHref } from '#lib/sport.js';
+	const running = activeSport() === 'run';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
@@ -28,7 +29,7 @@
 	const stats = $derived([
 		{
 			id: 'rides',
-			title: m.comparison_shared_rides(),
+			title: (running ? m.comparison_shared_runs : m.comparison_shared_rides)(),
 			value: number.format(result?.rides.length ?? 0)
 		},
 		{
@@ -94,7 +95,7 @@
 				href={sportHref(`/activities/${a.id}?member=${encodeURIComponent(a.rider)}`)}
 				class="min-w-0 break-words text-sm font-medium text-accent-300 hover:underline"
 			>
-				{a.title || m.comparison_unnamed_ride()}
+				{a.title || (running ? m.comparison_unnamed_run : m.comparison_unnamed_ride)()}
 				<span class="font-normal text-quiet">· @{a.rider}</span>
 			</a>
 		{/each}
@@ -145,7 +146,9 @@
 					aria-expanded={metric === stat.id}
 					aria-controls="shared-activity-details"
 					onclick={() => toggle(stat.id)}
-					title={stat.id === 'encounters' ? m.comparison_crossed_paths_help() : undefined}
+					title={stat.id === 'encounters'
+						? (running ? m.comparison_crossed_paths_run : m.comparison_crossed_paths_help)()
+						: undefined}
 				>
 					<span class="block text-xs font-medium text-quiet sm:text-sm">{stat.title}</span>
 					<strong class="metric-value mt-0.5 block text-base tabular-nums sm:text-2xl"
@@ -161,7 +164,9 @@
 			{/if}
 			{#if metric === 'rides' || metric === 'distance'}
 				{#if !result.rides.length}
-					<p class="text-sm text-quiet">{m.comparison_no_shared_rides()}</p>
+					<p class="text-sm text-quiet">
+						{(running ? m.comparison_no_shared_runs : m.comparison_no_shared_rides)()}
+					</p>
 				{:else}
 					<ul class="divide-y divide-zinc-800">
 						{#each result.rides as ride (ride.activities.map((a) => a.id).join(':'))}
@@ -177,7 +182,9 @@
 					</ul>
 				{/if}
 			{:else if metric === 'encounters'}
-				<p class="mb-2 text-sm text-quiet">{m.comparison_crossed_paths_help()}</p>
+				<p class="mb-2 text-sm text-quiet">
+					{(running ? m.comparison_crossed_paths_run : m.comparison_crossed_paths_help)()}
+				</p>
 				{#if !result.encounters.length}
 					<p class="text-sm text-quiet">{m.comparison_no_crossed_paths()}</p>
 				{:else}

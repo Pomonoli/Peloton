@@ -100,7 +100,9 @@
 						</dd>
 					</div>
 					<div>
-						<dt class="text-zinc-500">{m.metric_avg_speed_short()}</dt>
+						<dt class="text-zinc-500">
+							{activity.type === 'run' ? m.metric_avg_pace_short() : m.metric_avg_speed_short()}
+						</dt>
 						<dd class="metric-value mt-0.5 font-bold text-accent-300">
 							{formatSpeed(activity.avg_speed_mps)}
 						</dd>

@@ -1,5 +1,11 @@
 <script lang="ts">
-	import { activeSport, loadSportFilters, saveSportFilters, sportHref } from '#lib/sport.js';
+	import {
+		activeSport,
+		loadSportFilters,
+		saveSportFilters,
+		sportHref,
+		sportOf
+	} from '#lib/sport.js';
 	const running = activeSport() === 'run';
 	import Icon from '#lib/components/Icon.svelte';
 	import FilterSheet from '#lib/components/FilterSheet.svelte';
@@ -27,7 +33,7 @@
 	const PAGE_SIZE = 50;
 
 	// The standard filter (shared with /heatmap), seeded from ?from=&to= etc.
-	const filter = new ActivityFilter(page.url.searchParams);
+	const filter = new ActivityFilter(page.url.searchParams, sportOf(page.url));
 
 	function captureFilters() {
 		return {
@@ -39,7 +45,7 @@
 			year: filter.year,
 			preset: filter.preset,
 			gearId: filter.gearId,
-			ranges: $state.snapshot(filter.ranges),
+			rangesSI: $state.snapshot(filter.rangesSI),
 			moreFilters: filter.moreFilters
 		};
 	}
@@ -49,18 +55,41 @@
 		() => `activities.${data.user?.id ?? ''}.${data.member?.id ?? ''}`
 	);
 	if (
+		!filter.rangesActive &&
 		!['type', 'discipline', 'from', 'to', 'gear_id', 'sort'].some((key) =>
 			page.url.searchParams.has(key)
 		)
 	) {
 		const saved = loadSportFilters<ReturnType<typeof captureFilters>>(filterStorageKey);
-		if (saved) Object.assign(filter, saved);
+		if (saved) restoreFilters(saved);
 	}
 	$effect(() => saveSportFilters(filterStorageKey, captureFilters()));
 
+	function restoreFilters(
+		saved: ReturnType<typeof captureFilters> & {
+			ranges?: Partial<Record<'duration' | 'hr' | 'power', { min: string; max: string }>>;
+		}
+	) {
+		const values = captureFilters();
+		for (const key of Object.keys(values) as (keyof typeof values)[]) {
+			if (key in saved) Object.assign(filter, { [key]: saved[key] });
+		}
+		if (!saved.rangesSI && saved.ranges) {
+			for (const spec of filter.rangeSpecs) {
+				if (spec.key !== 'duration' && spec.key !== 'hr' && spec.key !== 'power') continue;
+				const range = saved.ranges[spec.key];
+				if (!range) continue;
+				for (const bound of ['min', 'max'] as const) {
+					const value = String(range[bound] ?? '').trim();
+					filter.setRangeValue(spec, bound, value ? Number(value) : undefined);
+				}
+			}
+		}
+	}
+
 	export const snapshot: Snapshot<ReturnType<typeof captureFilters>> = {
 		capture: captureFilters,
-		restore: (saved) => Object.assign(filter, saved)
+		restore: restoreFilters
 	};
 
 	// Debounce free-text numeric/date input so we don't re-query per keystroke.

@@ -259,3 +259,28 @@ it('shows running performance as kilometres and pace even with imperial account 
 		vi.unstubAllGlobals();
 	}
 });
+
+it.each(['Europe/Brussels', 'America/Los_Angeles'])('keeps a stored calendar day in %s', (zone) => {
+	const previous = process.env.TZ;
+	process.env.TZ = zone;
+	try {
+		setPrefs({ dateFormat: 'iso' });
+		expect(formatDateOnly('2026-01-01')).toBe('2026-01-01');
+		expect(formatDateOnly('2026-01-01T00:45:00Z')).toBe(
+			zone === 'Europe/Brussels' ? '2026-01-01' : '2025-12-31'
+		);
+	} finally {
+		process.env.TZ = previous;
+	}
+});
+
+it('keeps the Cycling account unit preference when setting a date format in Run', () => {
+	setPrefs({ units: 'imperial', running: false });
+	expect(formatDistance(1609.344)).toMatch(/mi$/);
+	setPrefs({ running: true });
+	setPrefs({ dateFormat: 'eu' });
+	expect(formatDistance(1609.344)).toMatch(/km$/);
+	setPrefs({ running: false });
+	expect(formatDistance(1609.344)).toMatch(/mi$/);
+	expect(formatDateOnly('2026-01-01')).toBe('1.1.2026');
+});

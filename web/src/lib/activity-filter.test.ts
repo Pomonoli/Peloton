@@ -4,7 +4,7 @@ import { setPrefs } from './prefs.svelte';
 
 process.env.TZ = 'UTC';
 
-beforeEach(() => setPrefs({ units: 'metric' }));
+beforeEach(() => setPrefs({ units: 'metric', running: false }));
 
 describe('humanize', () => {
 	it('title-cases words', () => {
@@ -115,9 +115,12 @@ describe('ActivityFilter', () => {
 		f.discipline = 'ride_road';
 		f.from = '2024-01-01';
 		f.to = '2024-02-01';
-		f.ranges.distance = { min: '10', max: '' };
-		f.ranges.speed = { min: 'abc', max: '36' };
-		f.ranges.hr = { min: '-5', max: '0' };
+		const spec = (key: string) => f.rangeSpecs.find((r) => r.key === key)!;
+		f.setRangeValue(spec('distance'), 'min', 10);
+		f.setRangeValue(spec('speed'), 'min', NaN);
+		f.setRangeValue(spec('speed'), 'max', 36);
+		f.setRangeValue(spec('hr'), 'min', -5);
+		f.setRangeValue(spec('hr'), 'max', 0);
 		expect(f.rangesActive).toBe(true);
 		expect(Object.fromEntries(f.params())).toEqual({
 			sort: 'date_desc',
@@ -134,7 +137,11 @@ describe('ActivityFilter', () => {
 	it('uses imperial specs when prefs say so', () => {
 		setPrefs({ units: 'imperial' });
 		const f = new ActivityFilter();
-		f.ranges.elevation = { min: '', max: '3280.84' };
+		f.setRangeValue(
+			f.rangeSpecs.find((r) => r.key === 'elevation')!,
+			'max',
+			3280.84
+		);
 		expect(Number(f.params().get('elevation_max_m'))).toBeCloseTo(1000);
 	});
 
@@ -153,9 +160,91 @@ describe('ActivityFilter', () => {
 		const f = new ActivityFilter(new URLSearchParams('type=run&sort=date_asc'));
 		f.year = '2024';
 		f.preset = 7;
-		f.ranges.power = { min: '100', max: '' };
+		f.setRangeValue(
+			f.rangeSpecs.find((r) => r.key === 'power')!,
+			'min',
+			100
+		);
 		f.clear();
 		expect(f.active).toBe(false);
 		expect([f.year, f.preset, f.sort]).toEqual(['', null, 'date_asc']);
+	});
+});
+
+describe('filter boundaries', () => {
+	it('removes cleared bounds while keeping explicit zero', () => {
+		const filter = new ActivityFilter();
+		const distance = filter.rangeSpecs.find((range) => range.key === 'distance')!;
+		filter.setRangeValue(distance, 'min', 3);
+		filter.setRangeValue(distance, 'max', 20);
+		filter.setRangeValue(distance, 'min', undefined);
+		expect(filter.params().has('distance_min_m')).toBe(false);
+		expect(filter.params().get('distance_max_m')).toBe('20000');
+		filter.setRangeValue(distance, 'max', 0);
+		expect(filter.params().get('distance_max_m')).toBe('0');
+		filter.setRangeValue(distance, 'max', undefined);
+		expect(filter.rangesActive).toBe(false);
+		expect(filter.params().has('distance_max_m')).toBe(false);
+	});
+
+	it.each([
+		['metric', 'imperial', 50, 50000, 31.0685596],
+		['imperial', 'metric', 50, 80467.2, 80.4672]
+	] as const)(
+		'maintains physical bounds when going from %s to %s',
+		(start, next, entry, metres, display) => {
+			setPrefs({ units: start });
+			const filter = new ActivityFilter();
+			filter.setRangeValue(filter.rangeSpecs[0]!, 'min', entry);
+			const saved = JSON.stringify(filter.rangesSI);
+			setPrefs({ units: next });
+			const restored = new ActivityFilter();
+			restored.rangesSI = JSON.parse(saved);
+			restored.sort = 'distance_desc';
+			expect(restored.rangeValue(restored.rangeSpecs[0]!, 'min')).toBeCloseTo(display);
+			expect(Number(restored.params().get('distance_min_m'))).toBeCloseTo(metres);
+		}
+	);
+
+	it('seeds an SI drill-down and reverses minimum and maximum pace bounds', () => {
+		const filter = new ActivityFilter(new URLSearchParams('distance_min_m=5000'), 'run');
+		const pace = filter.rangeSpecs.find((range) => range.key === 'speed')!;
+		filter.setRangeValue(pace, 'min', 4);
+		filter.setRangeValue(pace, 'max', 6);
+		expect(filter.params().get('distance_min_m')).toBe('5000');
+		expect(Number(filter.params().get('speed_max_mps'))).toBeCloseTo(1000 / 240);
+		expect(Number(filter.params().get('speed_min_mps'))).toBeCloseTo(1000 / 360);
+		expect(filter.rangeValue(pace, 'max')).toBeCloseTo(6);
+	});
+
+	it.each([
+		['2026-01-01', '2026-01-01', '2026-01-02'],
+		['2026-01-30', '2026-01-31', '2026-02-01'],
+		['2026-12-31', '2026-12-31', '2027-01-01'],
+		['2028-02-28', '2028-02-29', '2028-03-01']
+	])('queries the UTC days %s through %s with an exclusive API bound', (from, through, to) => {
+		const filter = new ActivityFilter();
+		filter.fromDay = from;
+		filter.throughDay = through;
+		const query = filter.params();
+		expect(query.get('from')).toBe(from);
+		expect(query.get('to')).toBe(to);
+		const drillDown = new ActivityFilter(query);
+		expect(drillDown.throughDay).toBe(through);
+		expect(drillDown.params().get('to')).toBe(to);
+		filter.throughDay = '';
+		expect(filter.params().has('to')).toBe(false);
+	});
+
+	it('passes through explicit timestamp boundaries from existing links', () => {
+		const filter = new ActivityFilter(
+			new URLSearchParams({
+				from: '2026-12-30T23:00:00Z',
+				to: '2026-12-31T18:00:00Z'
+			})
+		);
+		expect(filter.fromDay).toBe('2026-12-30');
+		expect(filter.throughDay).toBe('2026-12-31');
+		expect(filter.params().get('to')).toBe('2026-12-31T18:00:00Z');
 	});
 });

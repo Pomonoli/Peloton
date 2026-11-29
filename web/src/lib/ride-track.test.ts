@@ -70,7 +70,7 @@ describe('ride map and replay', () => {
 		expect(metricValue('gradient', legend[0]!.value)).toContain('-6');
 		expect(metricValue('hr', 130)).toBe('130 bpm');
 		expect(metricValue('speedKmh', 36.22)).toBe('36.2 km/h');
-		expect(metricLabel.power()).toBe('Power');
+		expect(metricLabel('power', false)).toBe('Power');
 	});
 
 	it('keeps irregular recorded timestamps and holds the prior GPS point in a pause', () => {

@@ -2,9 +2,8 @@
 	import { activeSport, sportHref } from '#lib/sport.js';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { clients } from '#lib/connect.js';
 	import { ACTIVITY_TYPES, DISCIPLINES, typeLabel } from '#lib/activity-types.js';
-	import { gearToView, type GearView } from '#lib/gear.js';
+	import { loadActivityGear, supportsActivityType, type GearView } from '#lib/gear.js';
 	import SportIcon from '#lib/components/SportIcon.svelte';
 	import GearPicker from '#lib/components/GearPicker.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -29,11 +28,7 @@
 	let gearId = $state('');
 	let gear = $state<GearView[]>([]);
 	onMount(async () => {
-		try {
-			gear = (await clients.gear.listGear({})).gear.map(gearToView);
-		} catch {
-			/* no gear picker without the list */
-		}
+		gear = await loadActivityGear(fetch, window.location.origin);
 	});
 
 	let saving = $state(false);
@@ -42,6 +37,8 @@
 	const disciplineOptions = $derived(DISCIPLINES[type] ?? []);
 	function onTypeChange() {
 		if (discipline && !disciplineOptions.includes(discipline)) discipline = '';
+		const selected = gear.find((item) => item.id === gearId);
+		if (selected && !supportsActivityType(selected.kind, type)) gearId = '';
 	}
 
 	const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -119,7 +116,7 @@
 					class="mt-1 w-full rounded border border-zinc-800 bg-panel px-3 py-2 text-sm capitalize"
 				>
 					{#each ACTIVITY_TYPES as t (t)}
-						<option value={t}>{t}</option>
+						<option value={t}>{typeLabel(t)}</option>
 					{/each}
 				</select>
 			</div>
@@ -155,7 +152,6 @@
 			<input
 				id="title"
 				bind:value={title}
-				placeholder="Morning Ride"
 				class="mt-1 w-full rounded border border-zinc-800 bg-panel px-3 py-2 text-sm"
 			/>
 		</div>

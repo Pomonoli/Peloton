@@ -6,13 +6,23 @@
 export type DateFmt = '' | 'iso' | 'us' | 'eu';
 export type Units = 'metric' | 'imperial';
 
-export const prefs = $state<{ dateFormat: DateFmt; units: Units }>({
+const account = $state<{ dateFormat: DateFmt; units: Units; running: boolean }>({
 	dateFormat: '',
-	units: 'metric'
+	units: 'metric',
+	running: false
 });
 
-export function setPrefs(p: { dateFormat?: string; units?: string }) {
-	if (p.dateFormat !== undefined) prefs.dateFormat = (p.dateFormat || '') as DateFmt;
-	if (p.units !== undefined)
-		prefs.units = (p.units === 'imperial' ? 'imperial' : 'metric') as Units;
+export const prefs = {
+	get dateFormat() {
+		return account.dateFormat;
+	},
+	get units(): Units {
+		return account.running ? 'metric' : account.units;
+	}
+};
+
+export function setPrefs(p: { dateFormat?: string; units?: string; running?: boolean }) {
+	if (p.dateFormat !== undefined) account.dateFormat = (p.dateFormat || '') as DateFmt;
+	if (p.units !== undefined) account.units = p.units === 'imperial' ? 'imperial' : 'metric';
+	if (p.running !== undefined) account.running = p.running;
 }

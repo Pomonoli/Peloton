@@ -1,10 +1,11 @@
 import { GearKind, type Gear, type GearExternalRef } from '#lib/proto/cairn/v1/gear_pb.js';
 import { protoTimestampToISO } from '#lib/proto-helpers.js';
 import { m } from '#lib/paraglide/messages.js';
+import { connectClients } from '#lib/connect.js';
+import { scopeSportFetch } from '#lib/sport.js';
 
 // Gear helpers shared by the gear page, the pickers and the filter bar.
-// Mirrors domain.GearKindForActivityType: the picker suggests gear of the
-// matching kind; assignment never enforces it.
+// Mirrors the domain's preferred equipment kind and assignment rules.
 
 export type GearKindName = 'bike' | 'shoe' | 'other';
 
@@ -133,6 +134,28 @@ export function gearLabel(g: Pick<GearView, 'name' | 'brand' | 'model'>): string
 	return detail && detail !== g.name ? `${g.name} (${detail})` : g.name;
 }
 
+// Both sports' gear is loaded once for the form. The picker can switch
+// immediately once the results arrive, without racing requests for each edit.
+export async function loadActivityGear(
+	fetchFn: typeof fetch,
+	origin: string,
+	includeRetired = false
+) {
+	const gear = await Promise.all(
+		(['ride', 'run'] as const).map((sport) =>
+			connectClients(scopeSportFetch(fetchFn, origin, sport), origin)
+				.gear.listGear({ includeRetired })
+				.then((response) => response.gear.map(gearToView))
+				.catch(() => [])
+		)
+	);
+	return [...new Map(gear.flat().map((item) => [item.id, item])).values()];
+}
+
+export function supportsActivityType(kind: GearKindName, type: string): boolean {
+	return !(kind === 'bike' && type === 'run') && !(kind === 'shoe' && type === 'ride');
+}
+
 // pickerOptions lists gear for an activity of `type`: matching kind first,
 // other kinds after a divider, retired gear only when it is the current
 // choice (it stays attached, it just is not offered any more).
@@ -142,7 +165,9 @@ export function pickerOptions(
 	currentId: string
 ): { matching: GearView[]; others: GearView[] } {
 	const kind = kindForType(type);
-	const visible = gear.filter((g) => !g.retired || g.id === currentId);
+	const visible = gear.filter(
+		(g) => supportsActivityType(g.kind, type) && (!g.retired || g.id === currentId)
+	);
 	return {
 		matching: visible.filter((g) => g.kind === kind),
 		others: visible.filter((g) => g.kind !== kind)

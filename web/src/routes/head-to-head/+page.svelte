@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { sportHref } from '#lib/sport.js';
+	import { activeSport, sportHref } from '#lib/sport.js';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -23,6 +23,7 @@
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
+	const running = activeSport() === 'run';
 	let members = $state<Rider[]>([]);
 	let directoryLoading = $state(true);
 	let directoryError = $state(false);
@@ -50,7 +51,9 @@
 		opponents.find((member) => member.username === data.member || member.id === data.member)
 	);
 	const opponent = $derived(comparison?.opponent ?? listed);
-	const firstName = $derived(you ? riderName(you) : m.comparison_first_rider());
+	const firstName = $derived(
+		you ? riderName(you) : (running ? m.comparison_first_runner : m.comparison_first_rider)()
+	);
 	const opponentName = $derived(opponent ? riderName(opponent) : m.comparison_opponent());
 	const score = $derived(tab === 'segments' ? comparison?.segment_score : comparison?.record_score);
 	const segments = $derived(segmentRows(comparison?.segments ?? [], opponentName, firstName));
@@ -182,11 +185,15 @@
 <section class="mx-auto min-w-0 max-w-6xl space-y-3 md:space-y-4">
 	<header>
 		<h1 class="page-title">{m.comparison_title()}</h1>
-		<p class="mt-1 text-sm text-quiet">{m.comparison_pair_intro()}</p>
+		<p class="mt-1 text-sm text-quiet">
+			{(running ? m.comparison_pair_intro_run : m.comparison_pair_intro)()}
+		</p>
 	</header>
 	<div class="comparison-pickers">
 		<div class="surface rider-picker first">
-			<label for="comparison-first">{m.comparison_first_rider()}</label>
+			<label for="comparison-first"
+				>{(running ? m.comparison_first_runner : m.comparison_first_rider)()}</label
+			>
 			<div class="flex min-w-0 items-center gap-1">
 				<ComparisonRider rider={you} />
 				<select
@@ -197,7 +204,9 @@
 					class="field w-full"
 				>
 					{#if !firstListed}
-						<option value="" disabled>{m.comparison_first_rider()}</option>
+						<option value="" disabled
+							>{(running ? m.comparison_first_runner : m.comparison_first_rider)()}</option
+						>
 					{/if}
 					{#each members as rider (rider.id)}
 						<option value={rider.username} disabled={rider.id === listed?.id}
@@ -210,15 +219,17 @@
 		<button
 			type="button"
 			class="action swap-riders"
-			aria-label={m.comparison_swap()}
-			title={m.comparison_swap()}
+			aria-label={(running ? m.comparison_swap_runners : m.comparison_swap)()}
+			title={(running ? m.comparison_swap_runners : m.comparison_swap)()}
 			disabled={!listed || !firstListed || directoryLoading || directoryError}
 			onclick={() => {
 				if (listed && firstListed) selectPair(listed.username, firstListed.username);
 			}}><Icon name="swap" size={18} /></button
 		>
 		<div class="surface rider-picker second">
-			<label for="comparison-member">{m.comparison_second_rider()}</label>
+			<label for="comparison-member"
+				>{(running ? m.comparison_second_runner : m.comparison_second_rider)()}</label
+			>
 			<div class="flex min-w-0 items-center gap-1">
 				<ComparisonRider rider={opponent} />
 				<select
@@ -252,7 +263,9 @@
 		{@render comparisonError()}
 	{:else if !comparison && !directoryError}
 		<p class="surface p-4 text-sm text-quiet">
-			{opponents.length ? m.comparison_pair_intro() : m.comparison_no_members()}
+			{opponents.length
+				? (running ? m.comparison_pair_intro_run : m.comparison_pair_intro)()
+				: m.comparison_no_members()}
 		</p>
 	{/if}
 
@@ -300,7 +313,7 @@
 				opponent={opponentName}
 				first={firstName}
 				searchLabel={m.comparison_search_segments()}
-				empty={m.comparison_no_segments()}
+				empty={(running ? m.comparison_no_segments_run : m.comparison_no_segments)()}
 				descendingResults
 			/>
 		</div>
@@ -318,7 +331,9 @@
 			{:else if !recordsCurrent}
 				<p role="status" class="text-sm text-quiet">{m.ride_loading()}</p>
 			{:else if score.comparable === 0 && tab === 'records'}
-				<p class="mb-3 text-sm text-quiet">{m.comparison_no_records()}</p>
+				<p class="mb-3 text-sm text-quiet">
+					{(running ? m.comparison_no_records_run : m.comparison_no_records)()}
+				</p>
 			{/if}
 			<div hidden={!recordsCurrent}>
 				<ComparisonTable
@@ -327,7 +342,7 @@
 					opponent={opponentName}
 					first={firstName}
 					searchLabel={m.comparison_search_records()}
-					empty={m.comparison_no_records()}
+					empty={(running ? m.comparison_no_records_run : m.comparison_no_records)()}
 					defaultSort="category"
 				/>
 			</div>

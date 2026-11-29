@@ -9,6 +9,7 @@
 	import { ACTIVITY_TYPES, DISCIPLINES, typeLabel } from '#lib/activity-types.js';
 	import SportIcon from '#lib/components/SportIcon.svelte';
 	import GearPicker from '#lib/components/GearPicker.svelte';
+	import { supportsActivityType } from '#lib/gear.js';
 	import ActivityNav from '#lib/components/ActivityNav.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageData } from './$types';
@@ -54,6 +55,10 @@
 	// Drop a discipline that no longer belongs to the chosen sport.
 	function onTypeChange() {
 		if (discipline && !disciplineOptions.includes(discipline)) discipline = '';
+		const selected = data.gear.find((item) => item.id === gearId);
+		if (gearId && (selected ? !supportsActivityType(selected.kind, type) : type !== init.type)) {
+			gearId = '';
+		}
 	}
 
 	async function save() {

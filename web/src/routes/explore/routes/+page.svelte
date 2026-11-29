@@ -12,6 +12,7 @@
 	import RecordedRouteCard from '#lib/components/RecordedRouteCard.svelte';
 	import RecordedRouteDetail from '#lib/components/RecordedRouteDetail.svelte';
 	import {
+		recordedRouteMessages,
 		recordedRoutePath,
 		riderName,
 		routeData,
@@ -166,6 +167,7 @@
 	function filterChanged() {
 		if (!rider && sort === 'rider_rides') sort = 'rides';
 	}
+	const labels = recordedRouteMessages(running);
 </script>
 
 <svelte:head><title>{m.routes_title()}</title></svelte:head>
@@ -175,7 +177,7 @@
 		<header class="mb-4 flex flex-wrap items-center justify-between gap-2">
 			<div>
 				<h1 class="page-title text-zinc-100">{m.routes_title()}</h1>
-				<p class="mt-1 text-sm text-quiet sm:text-[0.94rem]">{m.routes_intro()}</p>
+				<p class="mt-1 text-sm text-quiet sm:text-[0.94rem]">{labels.intro()}</p>
 			</div>
 			<MapViewToggle label={m.routes_view_label()} {view} onchange={(value) => (view = value)} />
 		</header>
@@ -209,7 +211,7 @@
 				class="mt-2 text-xs text-accent-300 hover:underline"
 				onclick={loadMembers}
 			>
-				{m.routes_rider_loading_failed()}
+				{labels.directoryFailed()}
 			</button>
 		{/if}
 
@@ -248,7 +250,7 @@
 					</p>
 					{#if !routes.length}
 						<div class="surface p-4 text-sm text-quiet">
-							{active ? m.routes_empty() : m.routes_empty_catalog()}
+							{active ? m.routes_empty() : labels.empty()}
 							{#if active}
 								<button class="ml-1 text-accent-300 underline" onclick={reset}
 									>{m.mobile_filters_reset()}</button
@@ -294,8 +296,7 @@
 						aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 10v6m0-9v1" /></svg
 					>
 					<span
-						><strong class="block text-zinc-100">{m.routes_how_title()}</strong
-						>{m.routes_how()}</span
+						><strong class="block text-zinc-100">{m.routes_how_title()}</strong>{labels.how()}</span
 					>
 				</p>
 			</div>
@@ -378,7 +379,7 @@
 {/snippet}
 
 {#snippet riderFilter()}
-	<select aria-label={m.routes_rider()} class={control} bind:value={rider} onchange={filterChanged}>
+	<select aria-label={labels.athlete()} class={control} bind:value={rider} onchange={filterChanged}>
 		<option value="">{running ? m.sport_all_runners() : m.routes_all_riders()}</option>
 		{#each members as member (member.id)}
 			<option value={member.username}>{riderName(member)}</option>
@@ -388,13 +389,13 @@
 
 {#snippet sortFilter()}
 	<select aria-label={m.routes_sort()} class={control} bind:value={sort} onchange={filterChanged}>
-		<option value="rides">{m.routes_most_ridden()}</option>
-		{#if rider}<option value="rider_rides">{m.routes_rider_rides()}</option>{/if}
-		<option value="riders">{m.routes_most_riders()}</option>
-		<option value="recent">{m.routes_recently_ridden()}</option>
+		<option value="rides">{labels.mostUsed()}</option>
+		{#if rider}<option value="rider_rides">{labels.mostBySelected()}</option>{/if}
+		<option value="riders">{labels.mostAthletes()}</option>
+		<option value="recent">{labels.recentlyUsed()}</option>
 		<option value="distance">{m.routes_distance()}</option>
 		<option value="elevation">{m.routes_elevation()}</option>
-		<option value="speed">{m.routes_best_speed()}</option>
+		<option value="speed">{labels.bestPerformance()}</option>
 	</select>
 {/snippet}
 
@@ -420,10 +421,18 @@
 		onchange={filterChanged}
 	>
 		<option value="">{m.routes_all_distances()}</option>
-		<option value="-40">{m.routes_distance_under()}</option>
-		<option value="40-80">{m.routes_distance_mid()}</option>
-		<option value="80-120">{m.routes_distance_long()}</option>
-		<option value="120-">{m.routes_distance_far()}</option>
+		<option value={running ? '-5' : '-40'}
+			>{(running ? m.routes_run_distance_under : m.routes_distance_under)()}</option
+		>
+		<option value={running ? '5-10' : '40-80'}
+			>{(running ? m.routes_run_distance_mid : m.routes_distance_mid)()}</option
+		>
+		<option value={running ? '10-21' : '80-120'}
+			>{(running ? m.routes_run_distance_long : m.routes_distance_long)()}</option
+		>
+		<option value={running ? '21-' : '120-'}
+			>{(running ? m.routes_run_distance_far : m.routes_distance_far)()}</option
+		>
 	</select>
 {/snippet}
 
@@ -435,7 +444,7 @@
 			onchange={filterChanged}
 			class="accent-accent-500"
 		/>
-		{m.routes_unridden()}
+		{labels.notUsed()}
 	</label>
 {/snippet}
 

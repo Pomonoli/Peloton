@@ -23,7 +23,11 @@ export function segmentSpeedRange(min: number, max: number): [number, number] {
 	return [Math.max(0, min - padding), max + padding];
 }
 
-export function alignEffortHistory(histories: HistoryEffort[][], distanceM: number) {
+export function alignEffortHistory(
+	histories: HistoryEffort[][],
+	distanceM: number,
+	running = false
+) {
 	if (segmentSpeedKmh(distanceM, 1) === null) return { offsets: [], times: [], values: [] };
 	const riders = histories.map((efforts) => {
 		const byTime = new Map<number, number>();
@@ -43,6 +47,11 @@ export function alignEffortHistory(histories: HistoryEffort[][], distanceM: numb
 	return {
 		offsets,
 		times,
-		values: times.map((row) => row.map((time) => segmentSpeedKmh(distanceM, time)))
+		values: times.map((row) =>
+			row.map((time) => {
+				const speed = segmentSpeedKmh(distanceM, time);
+				return speed !== null && running ? 60 / speed : speed;
+			})
+		)
 	};
 }

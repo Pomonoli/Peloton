@@ -1,7 +1,8 @@
 <script lang="ts">
+	import { activeSport } from '#lib/sport.js';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import { intlLocale } from '#lib/format.js';
-	import { SORTS } from '#lib/activity-filter.svelte.js';
+	import { SORTS, activitySortLabel } from '#lib/activity-filter.svelte.js';
 	import type { FeedActivity } from '#lib/activity-feed.js';
 	import type { MemberView } from '#lib/member.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -49,7 +50,7 @@
 			member.username ||
 			fallbackRider?.display_name.trim() ||
 			fallbackRider?.username ||
-			m.routes_rider()
+			(running ? m.sport_runner : m.routes_rider)()
 		);
 	}
 
@@ -78,6 +79,7 @@
 			});
 		return () => ctrl.abort();
 	});
+	const running = activeSport() === 'run';
 </script>
 
 <section class="surface min-w-0 space-y-3 p-3 sm:p-4" aria-busy={loading}>
@@ -88,7 +90,11 @@
 		{onclear}
 	/>
 	{#if result?.riders.length}
-		<div class="flex flex-wrap gap-1.5" role="group" aria-label={m.heatmap_discovery_riders()}>
+		<div
+			class="flex flex-wrap gap-1.5"
+			role="group"
+			aria-label={(running ? m.heatmap_discovery_runners : m.heatmap_discovery_riders)()}
+		>
 			{#each result.riders as member (member.id)}
 				<button
 					type="button"
@@ -135,7 +141,7 @@
 						onchange={() => (offset = 0)}
 					>
 						{#each SORTS as option (option.value)}
-							<option value={option.value}>{option.label}</option>
+							<option value={option.value}>{activitySortLabel(option, activeSport())}</option>
 						{/each}
 					</select>
 				</label>
@@ -154,7 +160,9 @@
 					onselect={(activity) => onselect(selected === activity.id ? '' : activity.id)}
 				/>
 			{:else}
-				<p class="text-sm text-quiet">{m.heatmap_discovery_empty()}</p>
+				<p class="text-sm text-quiet">
+					{(running ? m.heatmap_discovery_empty_run : m.heatmap_discovery_empty)()}
+				</p>
 			{/if}
 		{/if}
 		{#if offset > 0 || result.has_more}

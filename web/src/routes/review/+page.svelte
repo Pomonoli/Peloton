@@ -55,7 +55,11 @@
 				body: JSON.stringify(body)
 			});
 			if (!res.ok) throw new Error();
-			items = items.filter((i) => itemKey(i) !== key);
+			if (url === '/api/activities/merge') {
+				await load();
+			} else {
+				items = items.filter((i) => itemKey(i) !== key);
+			}
 		} catch {
 			updateFailed = true;
 		} finally {

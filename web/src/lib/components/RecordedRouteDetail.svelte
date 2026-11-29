@@ -5,6 +5,7 @@
 	import { formatDate, formatSpeedKmh, intlLocale } from '#lib/format.js';
 	import { memberProfile } from '#lib/member.js';
 	import {
+		recordedRouteMessages,
 		previewPoints,
 		recordedRoutePath,
 		recordedRouteDownloadPath,
@@ -74,6 +75,8 @@
 		}
 	}
 	onDestroy(() => request?.abort());
+	const running = activeSport() === 'run';
+	const labels = recordedRouteMessages(running);
 </script>
 
 <div class="min-w-0 space-y-4">
@@ -102,12 +105,9 @@
 		{@render metric(m.routes_distance(), routeDistance(route.distance_m))}
 		{@render metric(m.routes_elevation(), routeElevation(route.elevation_gain_m))}
 		{@render metric(m.routes_route_type(), routeKind(route.type), false)}
-		{@render metric(m.routes_total_rides(), String(route.rides))}
-		{@render metric(m.routes_riders(), String(route.rider_count))}
-		{@render metric(
-			activeSport() === 'run' ? m.sport_best_pace() : m.routes_best_speed(),
-			formatSpeedKmh(route.best_speed_kmh)
-		)}
+		{@render metric(labels.total(), String(route.rides))}
+		{@render metric(labels.athletes(), String(route.rider_count))}
+		{@render metric(labels.bestPerformance(), formatSpeedKmh(route.best_speed_kmh))}
 	</dl>
 
 	{#if profile.length}
@@ -136,11 +136,11 @@
 	</section>
 
 	<section>
-		<h3 class="mb-1 text-sm font-semibold text-zinc-100">{m.routes_leaderboard()}</h3>
+		<h3 class="mb-1 text-sm font-semibold text-zinc-100">{labels.leaderboard()}</h3>
 		<table class="data-table w-full text-xs sm:text-sm">
 			<thead class="border-b border-zinc-800 text-quiet">
 				<tr>
-					{#each [['rider', m.routes_rider()], ['rides', m.routes_rides()], ['speed', activeSport() === 'run' ? m.sport_best_pace() : m.routes_best_speed()]] as [key, label], index (key)}
+					{#each [['rider', labels.athlete()], ['rides', labels.activities()], ['speed', labels.bestPerformance()]] as [key, label], index (key)}
 						<th
 							scope="col"
 							class={index === 0 ? 'name-cell text-left' : 'text-right'}
@@ -171,8 +171,8 @@
 									{#if rider.id === featured?.id}
 										<span
 											class="text-accent-300"
-											title={m.routes_featured_rider()}
-											aria-label={m.routes_featured_rider()}
+											title={labels.featured()}
+											aria-label={labels.featured()}
 										>
 											<svg
 												viewBox="0 0 24 24"
@@ -197,7 +197,7 @@
 	</section>
 
 	<section class="border-t border-zinc-800 pt-3">
-		<h3 class="mb-1 text-sm font-semibold text-zinc-100">{m.routes_recent_rides()}</h3>
+		<h3 class="mb-1 text-sm font-semibold text-zinc-100">{labels.recent()}</h3>
 		<ul class="divide-y divide-zinc-800/75">
 			{#each activities as activity (activity.id)}
 				<li>
@@ -221,7 +221,7 @@
 			{/each}
 		</ul>
 		{#if failed}<p role="alert" class="text-sm text-red-300">
-				{m.routes_activity_load_failed()}
+				{labels.loadMoreFailed()}
 			</p>{/if}
 		{#if activities.length < route.rides}
 			<button
@@ -229,7 +229,7 @@
 				onclick={loadMore}
 				disabled={busy}
 			>
-				{busy ? m.routes_loading() : m.routes_more_rides()}
+				{busy ? m.routes_loading() : labels.more()}
 			</button>
 		{/if}
 	</section>

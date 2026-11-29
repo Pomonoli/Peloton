@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { activeSport } from '#lib/sport.js';
 	import {
 		type Map as MapLibreMap,
 		LngLatBounds,
@@ -50,6 +51,7 @@
 		};
 	} = $props();
 
+	const running = activeSport() === 'run';
 	let container: HTMLDivElement;
 	let map: MapLibreMap | undefined;
 	let marker: Marker | undefined;
@@ -75,7 +77,12 @@
 				) as Record<RideMetric, ReturnType<typeof metricLegend>>)
 	);
 	const metric = $derived(selected && legends?.[selected].length ? selected : null);
-	const legend = $derived(metric ? (legends?.[metric] ?? []) : []);
+	const legend = $derived(
+		metric
+			? ((running && metric === 'speedKmh' ? legends?.[metric].toReversed() : legends?.[metric]) ??
+					[])
+			: []
+	);
 	const hasGaps = $derived(metric != null && route.some((p) => p.connected && p[metric] == null));
 	const coloredRoute = $derived(isReplay ? null : metricRoute(route, metric));
 
@@ -433,7 +440,9 @@
 					<option value={null}>{m.ride_standard()}</option>
 					{#each rideMetrics as item (item)}
 						<option value={item} disabled={!legends?.[item].length}
-							>{metricLabel[item]()}{legends?.[item].length ? '' : ` (${m.ride_no_data()})`}</option
+							>{metricLabel(item, running)}{legends?.[item].length
+								? ''
+								: ` (${m.ride_no_data()})`}</option
 						>
 					{/each}
 				</select>
@@ -446,7 +455,7 @@
 					{#each legend as step (step.value)}
 						<li class="flex items-center gap-1">
 							<span class="h-2 w-3 rounded-sm" style:background-color={step.color}
-							></span>{metricValue(metric, step.value)}
+							></span>{metricValue(metric, step.value, running)}
 						</li>
 					{/each}
 					{#if hasGaps}
@@ -487,12 +496,15 @@
 					{#each rideMetrics as item (item)}
 						{@const value = activePoint[item]}
 						{#if value != null}<span
-								>{metricLabel[item]()}
-								<span class="metric-value">{metricValue(item, value)}</span></span
+								>{metricLabel(item, running)}
+								<span class="metric-value">{metricValue(item, value, running)}</span></span
 							>{/if}
 					{/each}
 					{#if activePoint.cadence != null}<span
-							>{m.ride_cadence()} <span class="metric-value">{activePoint.cadence} rpm</span></span
+							>{m.ride_cadence()}
+							<span class="metric-value"
+								>{activePoint.cadence} {running ? m.sport_cadence_unit() : 'rpm'}</span
+							></span
 						>{/if}
 				</div>
 			</div>

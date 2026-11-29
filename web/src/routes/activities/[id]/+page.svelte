@@ -878,7 +878,7 @@
 					<table class="data-table w-full text-sm">
 						<thead class="bg-panel text-xs uppercase tracking-wide text-zinc-500">
 							<tr>
-								{#each [{ column: 'segment_name', label: m.comparison_segment(), align: 'text-left' }, { column: 'segment_distance_m', label: m.col_distance() }, { column: 'elapsed_s', label: m.col_duration(), shortLabel: m.detail_label_time() }, { column: 'average_speed_kmh', label: running ? m.sport_avg_pace() : m.segment_avg_speed(), shortLabel: running ? m.sport_pace() : m.segment_speed_column() }, ...(hasLocalKOM ? [{ column: 'local_kom_position', label: m.segment_local_kom() } as const] : []), { column: 'avg_heart_rate', label: m.col_avg_hr(), align: 'hidden md:table-cell text-right' }] satisfies { column: EffortColumn; label: string; shortLabel?: string; align?: string }[] as item (item.column)}
+								{#each [{ column: 'segment_name', label: m.comparison_segment(), align: 'text-left' }, { column: 'segment_distance_m', label: m.col_distance() }, { column: 'elapsed_s', label: m.col_duration(), shortLabel: m.detail_label_time() }, { column: 'average_speed_kmh', label: running ? m.sport_avg_pace() : m.segment_avg_speed(), shortLabel: running ? m.sport_pace() : m.segment_speed_column() }, ...(hasLocalKOM ? [{ column: 'local_kom_position', label: (running ? m.segment_local_record : m.segment_local_kom)() } as const] : []), { column: 'avg_heart_rate', label: m.col_avg_hr(), align: 'hidden md:table-cell text-right' }] satisfies { column: EffortColumn; label: string; shortLabel?: string; align?: string }[] as item (item.column)}
 									{@const index = effortOrder.findIndex(
 										(criterion) => criterion.column === item.column
 									)}

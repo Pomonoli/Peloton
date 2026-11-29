@@ -1,7 +1,9 @@
 <script lang="ts">
+	import { activeSport } from '#lib/sport.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { formatSpeedKmh, intlLocale } from '#lib/format.js';
 	import {
+		recordedRouteMessages,
 		riderName,
 		routeDistance,
 		routeElevation,
@@ -31,6 +33,8 @@
 			other.map(riderName)
 		)
 	);
+	const running = activeSport() === 'run';
+	const labels = recordedRouteMessages(running);
 </script>
 
 <button
@@ -68,15 +72,15 @@
 			class="mt-2 flex flex-wrap gap-x-3 gap-y-1 border-t border-zinc-800/70 pt-2 text-xs sm:gap-x-4"
 		>
 			<div>
-				<dt class="text-quiet">{m.routes_total_rides()}</dt>
+				<dt class="text-quiet">{labels.total()}</dt>
 				<dd class="metric-value font-semibold text-zinc-100">{route.rides}</dd>
 			</div>
 			<div>
-				<dt class="text-quiet">{m.routes_riders()}</dt>
+				<dt class="text-quiet">{labels.athletes()}</dt>
 				<dd class="metric-value font-semibold text-zinc-100">{route.rider_count}</dd>
 			</div>
 			<div>
-				<dt class="text-quiet">{m.routes_best_speed()}</dt>
+				<dt class="text-quiet">{labels.bestPerformance()}</dt>
 				<dd class="metric-value font-semibold text-zinc-100">
 					{formatSpeedKmh(route.best_speed_kmh)}
 				</dd>
@@ -86,7 +90,7 @@
 	{#if featured}
 		<div class="riders grid min-w-0 items-center gap-x-3 gap-y-1 border-zinc-800/70">
 			<div class="min-w-0">
-				<p class="mb-1 text-xs text-quiet">{m.routes_featured_rider()}</p>
+				<p class="mb-1 text-xs text-quiet">{labels.featured()}</p>
 				<div class="flex min-w-0 items-center gap-2">
 					<RouteRiderAvatar rider={featured} size="size-7" />
 					<span class="truncate text-sm font-semibold text-zinc-100" title={riderName(featured)}
@@ -95,7 +99,7 @@
 					<span
 						class="ml-auto shrink-0 whitespace-nowrap rounded-full bg-accent-500/13 px-2 py-0.5 text-xs font-semibold text-accent-300"
 					>
-						{m.routes_ride_count({ count: featured.rides })}
+						{featured.rides === 1 ? labels.countOne() : labels.count({ count: featured.rides })}
 					</span>
 				</div>
 			</div>
@@ -114,7 +118,7 @@
 						{/if}
 					</span>
 					<span class="min-w-0 truncate text-xs leading-tight text-quiet" title={otherNames}>
-						{m.routes_also_ridden()} <span class="text-zinc-300">{otherNames}</span>
+						{labels.alsoUsed()} <span class="text-zinc-300">{otherNames}</span>
 					</span>
 				</div>
 			{/if}

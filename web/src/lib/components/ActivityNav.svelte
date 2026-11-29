@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { activeSport } from '#lib/sport.js';
 	import Icon from './Icon.svelte';
 	import { page } from '$app/state';
 	import { memberURL, type MemberView } from '#lib/member.js';
@@ -24,6 +25,7 @@
 		}
 	]);
 	const onSubpage = $derived(page.url.pathname !== base);
+	const running = activeSport() === 'run';
 </script>
 
 <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -33,7 +35,7 @@
 			class="inline-flex min-h-11 items-center gap-1 rounded-md text-xs font-semibold wrap-anywhere text-accent-300 hover:underline"
 		>
 			<Icon name="back" size={17} />
-			{title || m.ride_activity()}
+			{title || (running ? m.sport_run_activity : m.ride_activity)()}
 		</a>
 	{:else}
 		<a

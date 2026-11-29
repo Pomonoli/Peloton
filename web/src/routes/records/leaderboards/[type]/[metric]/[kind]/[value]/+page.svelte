@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { sportHref } from '#lib/sport.js';
+	import { activeSport, sportHref } from '#lib/sport.js';
 	import MetricReadout from '#lib/components/MetricReadout.svelte';
 	import { formatDateOnly } from '#lib/format.js';
 	import { memberURL } from '#lib/member.js';
@@ -8,6 +8,7 @@
 
 	let { data } = $props();
 	const { bucket, records } = $derived(data);
+	const running = activeSport() === 'run';
 </script>
 
 <svelte:head><title>{recordLabel(bucket)} · {m.record_leaderboards()}</title></svelte:head>
@@ -43,7 +44,7 @@
 				<thead class="bg-panel text-xs text-quiet">
 					<tr>
 						<th scope="col" class="px-3 py-2">{m.record_rank()}</th>
-						<th scope="col" class="px-3 py-2">{m.record_rider()}</th>
+						<th scope="col" class="px-3 py-2">{(running ? m.sport_runner : m.record_rider)()}</th>
 						<th scope="col" class="px-3 py-2 text-right">{m.record_personal_best()}</th>
 						<th scope="col" class="px-3 py-2">{m.record_date_activity()}</th>
 					</tr>

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { activeSport } from '#lib/sport.js';
+	const running = activeSport() === 'run';
 	import MapViewToggle from '#lib/components/MapViewToggle.svelte';
 	import FilterSheet from '#lib/components/FilterSheet.svelte';
 	import SortControls from '#lib/components/SortControls.svelte';
@@ -32,12 +34,20 @@
 		},
 		{
 			key: 'average_speed_kmh',
-			label: m.segment_top_speed(),
-			shortLabel: m.segment_speed_column(),
+			label: running ? m.sport_best_pace() : m.segment_top_speed(),
+			shortLabel: running ? m.sport_pace() : m.segment_speed_column(),
 			align: 'text-right'
 		},
-		{ key: 'local_kom_holder', label: m.segment_local_kom(), align: 'text-left' },
-		{ key: 'member_count', label: m.segment_riders(), align: 'text-right' },
+		{
+			key: 'local_kom_holder',
+			label: (running ? m.segment_local_record : m.segment_local_kom)(),
+			align: 'text-left'
+		},
+		{
+			key: 'member_count',
+			label: (running ? m.sport_runners : m.segment_riders)(),
+			align: 'text-right'
+		},
 		{
 			key: 'my_attempts',
 			label: attemptsLabel,

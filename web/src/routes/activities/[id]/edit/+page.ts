@@ -4,7 +4,7 @@ import { error, redirect } from '@sveltejs/kit';
 import { connectClients, isUnauthenticated, Code, ConnectError } from '#lib/connect.js';
 import { ActivityType, Discipline, GearSetBy } from '#lib/proto/cairn/v1/activity_pb.js';
 import { enumName, protoDurationToSeconds } from '#lib/proto-helpers.js';
-import { gearToView } from '#lib/gear.js';
+import { loadActivityGear } from '#lib/gear.js';
 import { redirectPath, sportPageFetch } from '#lib/sport.js';
 import type { PageLoad } from './$types';
 
@@ -14,14 +14,14 @@ export const load: PageLoad = async ({ fetch, url, params, parent }) => {
 	if (!(await parent()).isOwner) redirect(302, redirectPath(url, `/activities/${params.id}`));
 	const clients = connectClients(sportPageFetch(fetch, url), url.origin);
 	try {
-		const [res, gearRes] = await Promise.all([
+		const [res, gear] = await Promise.all([
 			clients.activity.getActivity({ id: params.id }),
-			clients.gear.listGear({ includeRetired: true }).catch(() => ({ gear: [] }))
+			loadActivityGear(fetch, url.origin, true)
 		]);
 		const a = res.activity;
 		if (!a) error(404, m.activity_not_found());
 		return {
-			gear: gearRes.gear.map(gearToView),
+			gear,
 			edit: {
 				id: a.id,
 				title: a.title,

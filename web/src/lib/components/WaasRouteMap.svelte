@@ -11,6 +11,7 @@
 	import { basemapStyle, createMap } from '#lib/basemap.js';
 	import { appearance, appearanceColor, type ColorMode } from '#lib/appearance.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { activeSport } from '#lib/sport.js';
 	import { dataUrl } from '#lib/waas/service.js';
 	import { unwrapLongitude } from '#lib/waas/recorded.js';
 	import type { Place } from '#lib/waas/types.js';
@@ -36,6 +37,8 @@
 		visits?: Place[];
 		compact?: boolean;
 	} = $props();
+	const running = activeSport() === 'run';
+	const mapLabel = running ? m.routes_recorded_map_label : m.planner_map_label;
 
 	let container: HTMLDivElement;
 	let frame: HTMLDivElement;
@@ -205,7 +208,7 @@
 				'icon-allow-overlap': true
 			}
 		});
-		map.getCanvas().setAttribute('aria-label', m.planner_map_label());
+		map.getCanvas().setAttribute('aria-label', mapLabel());
 		ready = true;
 	}
 
@@ -275,7 +278,7 @@
 				dragRotate: false,
 				pitchWithRotate: false,
 				touchPitch: false,
-				locale: { 'Map.Title': m.planner_map_label() }
+				locale: { 'Map.Title': mapLabel() }
 			});
 			map.touchZoomRotate.disableRotation();
 			startMarker = marker('start', m.planner_start());
@@ -376,15 +379,10 @@
 		bind:this={dialog}
 		open
 		role={modal ? 'dialog' : 'presentation'}
-		aria-label={modal ? m.planner_map_label() : undefined}
+		aria-label={modal ? mapLabel() : undefined}
 		onclose={closeDialog}
 	>
-		<div
-			class="map-container"
-			bind:this={container}
-			role="region"
-			aria-label={m.planner_map_label()}
-		></div>
+		<div class="map-container" bind:this={container} role="region" aria-label={mapLabel()}></div>
 		{#if !ready && first}
 			<PlannerMapPreview
 				lines={active.geometry.coordinates}
@@ -394,7 +392,7 @@
 			/>
 		{/if}
 		{#if !compact || first}
-			<div class="map-controls" aria-label={m.planner_map_label()}>
+			<div class="map-controls" aria-label={mapLabel()}>
 				<div class="map-buttons">
 					{#if !preview}
 						<button
@@ -447,9 +445,11 @@
 							elevation = false;
 						}}>{m.waas_roads()}</button
 					>
-					<button type="button" aria-pressed={cycling} onclick={() => (cycling = !cycling)}
-						>{m.waas_cycle_layer()}</button
-					>
+					{#if !running}
+						<button type="button" aria-pressed={cycling} onclick={() => (cycling = !cycling)}
+							>{m.waas_cycle_layer()}</button
+						>
+					{/if}
 					{#if bounds}<button
 							type="button"
 							aria-pressed={elevation}

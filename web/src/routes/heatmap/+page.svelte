@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { activeSport } from '#lib/sport.js';
+	import { activeSport, sportOf } from '#lib/sport.js';
 	const running = activeSport() === 'run';
 	import FilterSheet from '#lib/components/FilterSheet.svelte';
 	import { memberURL, type MemberView } from '#lib/member.js';
@@ -65,7 +65,7 @@
 	const TERRITORY_REFRESH_MS = 30_000;
 	const preparationStalled = Symbol();
 
-	const filter = new ActivityFilter(page.url.searchParams);
+	const filter = new ActivityFilter(page.url.searchParams, sportOf(page.url));
 	const allRidersKey = '*';
 	let riders = $state.raw<MemberView[] | null>(null);
 	const self = $derived(riders?.find((member) => member.id === pageData.user?.id) ?? null);
@@ -831,7 +831,9 @@
 					{m.member_heatmap()}
 				</h1>
 				{#if territoryMode}
-					<p class="mt-1 text-sm text-quiet">{m.territory_window()}</p>
+					<p class="mt-1 text-sm text-quiet">
+						{(running ? m.territory_window_run : m.territory_window)()}
+					</p>
 				{:else if !filter.from && !filter.to}<p class="mt-1 text-sm text-quiet">
 						{m.heatmap_all_time()}
 					</p>{/if}
@@ -840,20 +842,29 @@
 						<span class="font-medium text-zinc-200">{data.with_track}</span> tracks from {data.matched}
 						{#if filter.active}matching{/if} activities{#if data.truncated}
 							<span class="text-amber-400">(newest {data.with_track} shown)</span>{/if}
+						{#if filter.active && !allRiders}
+							<a
+								class="ml-1 text-accent-300 underline"
+								href={memberURL('/activities?' + filter.params().toString(), currentRider)}
+								>{m.heatmap_view_matching()}</a
+							>
+						{/if}
 					</p>
 				{/if}
 			</div>
 			<div class="flex flex-wrap gap-2">
 				{#if !territoryMode}
 					<label class="flex items-center gap-2 text-sm">
-						{m.routes_rider()}
+						{(running ? m.sport_runner : m.routes_rider)()}
 						<select
 							bind:value={rider}
 							class="min-h-10 rounded border border-zinc-700 bg-panel px-2"
 						>
 							{#if self || !riders}
 								<option value=""
-									>{self?.display_name || self?.username || m.heatmap_my_rides()}</option
+									>{self?.display_name ||
+										self?.username ||
+										(running ? m.heatmap_my_runs : m.heatmap_my_rides)()}</option
 								>
 							{/if}
 							<option value={allRidersKey}
@@ -970,7 +981,7 @@
 				class="pointer-events-none absolute top-3 left-3 max-w-[calc(100%-8rem)] rounded bg-zinc-900/80 px-2 py-1 text-xs text-zinc-300"
 			>
 				{preparing > 0
-					? m.heatmap_preparing({ count: preparing })
+					? (running ? m.heatmap_preparing_run : m.heatmap_preparing)({ count: preparing })
 					: territoryMode
 						? m.territory_loading()
 						: m.heatmap_loading()}
@@ -1027,7 +1038,7 @@
 									? m.territory_unclaimed()
 									: territoryCellStatus === 'failed'
 										? m.territory_cell_failed()
-										: m.territory_inspect()}
+										: (running ? m.territory_inspect_run : m.territory_inspect)()}
 						</p>
 					{/if}
 				</div>
@@ -1064,7 +1075,7 @@
 				<caption class="pb-2 text-left text-sm font-medium">{m.heatmap_legend()}</caption>
 				<thead class="border-b border-zinc-700 text-quiet">
 					<tr>
-						<th scope="col" class="py-1 pr-2">{m.routes_rider()}</th>
+						<th scope="col" class="py-1 pr-2">{(running ? m.sport_runner : m.routes_rider)()}</th>
 						<th scope="col" class="px-2 py-1 text-right">{m.territory_hexagons()}</th>
 						<th scope="col" class="px-2 py-1 text-right">{m.territory_area()}</th>
 						<th scope="col" class="py-1 pl-2 text-right">{m.territory_share()}</th>

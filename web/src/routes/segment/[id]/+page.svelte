@@ -2,6 +2,7 @@
 	import { memberURL } from '#lib/member.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { page } from '$app/state';
+	import { sportOf } from '#lib/sport.js';
 	import SegmentRivalries from '#lib/components/SegmentRivalries.svelte';
 	import ActivityMap from '#lib/components/ActivityMap.svelte';
 	import ElevationProfile from '#lib/components/ElevationProfile.svelte';
@@ -126,9 +127,14 @@
 			? m.segment_rider_best({ rider: data.member.display_name || data.member.username })
 			: m.segment_your_best()
 	);
-	const trend = $derived(alignEffortHistory([efforts], segment?.distance_m ?? 0));
+	const running = $derived(sportOf(page.url) === 'run');
+	const trend = $derived(alignEffortHistory([efforts], segment?.distance_m ?? 0, running));
 	const trendSeries = $derived([
-		{ label: m.segment_speed_column(), color: 'var(--plot-speed)', values: trend.values[0] ?? [] }
+		{
+			label: (running ? m.sport_pace : m.segment_speed_column)(),
+			color: 'var(--plot-speed)',
+			values: trend.values[0] ?? []
+		}
 	]);
 	const inspected = $derived(
 		hovered === null ? undefined : trend.times[0]?.[trend.offsets.indexOf(hovered)]
@@ -240,7 +246,7 @@
 									href: best ? memberURL(`/activities/${best.activity_id}`, data.member) : undefined
 								},
 								{
-									label: m.segment_avg_speed(),
+									label: running ? m.sport_avg_pace() : m.segment_avg_speed(),
 									value: formatSpeedKmh(segmentSpeedKmh(segment?.distance_m, best?.elapsed_s)),
 									icon: 'speed'
 								},
@@ -309,8 +315,8 @@
 						calendar
 						legend={false}
 						yAxis={{
-							label: m.segment_speed_axis(),
-							unit: 'km/h',
+							label: running ? m.sport_pace_scale() : m.segment_speed_axis(),
+							unit: running ? 'min/km' : 'km/h',
 							range: segmentSpeedRange
 						}}
 						onHover={(value) => (hovered = value)}

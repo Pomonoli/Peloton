@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gearLabel, kindForType, pickerOptions, type GearView } from './gear';
+import { gearLabel, kindForType, pickerOptions, supportsActivityType, type GearView } from './gear';
 
 function g(over: Partial<GearView>): GearView {
 	return {
@@ -37,7 +37,7 @@ describe('pickerOptions', () => {
 	it('puts the matching kind first and hides retired gear', () => {
 		const { matching, others } = pickerOptions([shoe, oldBike, bike], 'ride', '');
 		expect(matching.map((x) => x.id)).toEqual(['b']);
-		expect(others.map((x) => x.id)).toEqual(['s']);
+		expect(others).toEqual([]);
 	});
 
 	it('keeps retired gear that is the current choice', () => {
@@ -136,4 +136,11 @@ describe('gearToView', () => {
 		expect(r.providerDistanceM).toBe(12.5);
 		expect(r.gearId).toBe('');
 	});
+});
+
+it('keeps shared equipment available and excludes only known incompatible sport equipment', () => {
+	expect(supportsActivityType('bike', 'run')).toBe(false);
+	expect(supportsActivityType('shoe', 'ride')).toBe(false);
+	expect(supportsActivityType('other', 'run')).toBe(true);
+	expect(supportsActivityType('other', 'ride')).toBe(true);
 });

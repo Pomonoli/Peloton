@@ -158,7 +158,7 @@
 	}
 
 	function title(point: SpeedDistancePoint) {
-		return point.title || m.comparison_unnamed_ride();
+		return point.title || (running ? m.comparison_unnamed_run : m.comparison_unnamed_ride)();
 	}
 
 	function measurement(point: SpeedDistancePoint) {

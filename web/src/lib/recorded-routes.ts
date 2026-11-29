@@ -126,3 +126,31 @@ export function mapLines(track: RecordedTrack): [number, number][][] {
 		line.map((p) => [origin + ((((p.lon - origin + 180) % 360) + 360) % 360) - 180, p.lat])
 	);
 }
+
+// The route API retains its existing field names across sports.
+export function recordedRouteMessages(running: boolean) {
+	return {
+		featured: running ? m.routes_featured_rider_run : m.routes_featured_rider,
+		leaderboard: running ? m.routes_leaderboard_run : m.routes_leaderboard,
+		intro: running ? m.routes_intro_run : m.routes_intro,
+		how: running ? m.routes_how_run : m.routes_how,
+		mostUsed: running ? m.routes_most_ridden_run : m.routes_most_ridden,
+		mostAthletes: running ? m.routes_most_riders_run : m.routes_most_riders,
+		recentlyUsed: running ? m.routes_recently_ridden_run : m.routes_recently_ridden,
+		mostBySelected: running ? m.routes_rider_rides_run : m.routes_rider_rides,
+		notUsed: running ? m.routes_unridden_run : m.routes_unridden,
+		empty: running ? m.routes_empty_catalog_run : m.routes_empty_catalog,
+		total: running ? m.routes_total_rides_run : m.routes_total_rides,
+		count: running ? m.routes_ride_count_run : m.routes_ride_count,
+		countOne: running ? m.routes_ride_count_one_run : m.routes_ride_count_one,
+		alsoUsed: running ? m.routes_also_ridden_run : m.routes_also_ridden,
+		recent: running ? m.routes_recent_rides_run : m.routes_recent_rides,
+		more: running ? m.routes_more_rides_run : m.routes_more_rides,
+		loadMoreFailed: running ? m.routes_activity_load_failed_run : m.routes_activity_load_failed,
+		directoryFailed: running ? m.routes_rider_loading_failed_run : m.routes_rider_loading_failed,
+		athlete: running ? m.sport_runner : m.routes_rider,
+		athletes: running ? m.sport_runners : m.routes_riders,
+		activities: running ? m.sport_runs : m.routes_rides,
+		bestPerformance: running ? m.sport_best_pace : m.routes_best_speed
+	};
+}

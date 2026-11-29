@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { activeSport } from '#lib/sport.js';
 	import MetricReadout from '#lib/components/MetricReadout.svelte';
 	import type { Snippet } from 'svelte';
 	import Icon from './Icon.svelte';
@@ -44,6 +45,7 @@
 		activity_id: string;
 	}
 
+	const running = activeSport() === 'run';
 	const pageSize = 20;
 	const previewSize = 3;
 	const boardFetchSize = 200;
@@ -65,7 +67,7 @@
 	const boardURL = $derived(
 		memberURL(`/api/segments/${id}/leaderboard?limit=${boardFetchSize}`, member)
 	);
-	const chart = $derived(alignEffortHistory(histories, distanceM));
+	const chart = $derived(alignEffortHistory(histories, distanceM, running));
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- stable color allocation is independent of effects
 	const colorsByRider = new Map<string, string>();
 	function riderColor(uid: string) {
@@ -182,7 +184,7 @@
 	<section class="surface space-y-3 p-3 sm:p-4">
 		<div class="flex flex-wrap items-end justify-between gap-2">
 			<div>
-				<h2 class="section-title">{m.segment_local_kom()}</h2>
+				<h2 class="section-title">{(running ? m.segment_local_record : m.segment_local_kom)()}</h2>
 				{#if !compact}<p class="text-sm text-quiet">{m.segment_leaderboard_intro()}</p>{/if}
 			</div>
 			{#if compact}
@@ -208,10 +210,12 @@
 								>{m.segment_leaderboard_rank()}</th
 							>
 							<th scope="col" class="px-1.5 py-2 text-left sm:px-3"
-								>{m.segment_leaderboard_rider()}</th
+								>{(running ? m.sport_runner : m.segment_leaderboard_rider)()}</th
 							>
 							<th scope="col" class="px-1.5 py-2 text-right sm:px-3">{m.detail_label_time()}</th>
-							<th scope="col" class="px-1.5 py-2 text-right sm:px-3">{m.segment_speed_column()}</th>
+							<th scope="col" class="px-1.5 py-2 text-right sm:px-3"
+								>{(running ? m.sport_pace : m.segment_speed_column)()}</th
+							>
 							<th scope="col" class="attempt-count px-1.5 py-2 text-right sm:px-3"
 								>{m.segment_attempts()}</th
 							>
@@ -267,13 +271,16 @@
 				<button
 					type="button"
 					class="min-h-10 text-sm text-accent-300 hover:underline"
-					onclick={() => (visibleCount += pageSize)}>{m.segment_leaderboard_next()}</button
+					onclick={() => (visibleCount += pageSize)}
+					>{(running ? m.segment_load_more_runners : m.segment_leaderboard_next)()}</button
 				>
 			{/if}
 		{:else if loading}
 			<p role="status" class="text-sm text-quiet">{m.ride_loading()}</p>
 		{:else if boardError}
-			<p role="status" class="text-sm text-quiet">{m.segment_leaderboard_failed()}</p>
+			<p role="status" class="text-sm text-quiet">
+				{(running ? m.segment_local_record_failed : m.segment_leaderboard_failed)()}
+			</p>
 			<button
 				type="button"
 				class="min-h-10 text-sm text-accent-300 hover:underline"
@@ -305,7 +312,9 @@
 			{:else if chart.offsets.length}
 				{#if board.some((entry) => entry.effort_count > historySize)}
 					<p class="text-xs text-quiet">
-						{m.segment_rivalry_history_limit({ count: historySize })}
+						{(running ? m.segment_history_limit_run : m.segment_rivalry_history_limit)({
+							count: historySize
+						})}
 					</p>
 				{/if}
 				{#if series.length}
@@ -316,8 +325,8 @@
 						calendar
 						legend={false}
 						yAxis={{
-							label: m.segment_speed_axis(),
-							unit: 'km/h',
+							label: running ? m.sport_pace_scale() : m.segment_speed_axis(),
+							unit: running ? 'min/km' : 'km/h',
 							range: segmentSpeedRange
 						}}
 						onHover={(time) => (hovered = time)}
@@ -328,7 +337,7 @@
 				{/if}
 				<div
 					role="group"
-					aria-label={m.segment_history_legend()}
+					aria-label={(running ? m.segment_history_legend_run : m.segment_history_legend)()}
 					class="flex max-h-36 flex-wrap gap-x-2 overflow-y-auto"
 				>
 					{#each riders as { entry, color, times } (entry.user_id)}

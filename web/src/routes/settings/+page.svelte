@@ -14,7 +14,7 @@
 	import AuthorizedApps from '#lib/components/AuthorizedApps.svelte';
 
 	import MergePolicyEditor from '#lib/components/MergePolicyEditor.svelte';
-	import { prefs, setPrefs } from '#lib/prefs.svelte.js';
+	import { setPrefs } from '#lib/prefs.svelte.js';
 	import { formatDate, formatDistance, formatElevation } from '#lib/format.js';
 	import { connectClients } from '#lib/connect.js';
 	import { DateFormat, UnitSystem } from '#lib/proto/cairn/v1/auth_pb.js';
@@ -51,10 +51,10 @@
 		}
 	}
 
-	// Seeded from the shared store (which the layout filled from the user).
-	let dateFormat = $state(prefs.dateFormat);
-	let units = $state(prefs.units);
+	let dateFormat = $state(untrack(() => data.user.dateFormat));
+	let units = $state(untrack(() => data.user.units));
 	let saved = $state(false);
+	let savingFormats = $state(false);
 	let error = $state<string | null>(null);
 
 	let build = $state<{ version: string; commit: string } | null>(null);
@@ -96,7 +96,7 @@
 	// Persist + apply immediately site-wide on any change.
 	async function save() {
 		error = null;
-		setPrefs({ dateFormat, units });
+		savingFormats = true;
 		try {
 			const clients = connectClients(fetch, page.url.origin);
 			await clients.auth.updateUserPreferences({
@@ -104,10 +104,14 @@
 				timeFormat: data.user.timeFormat,
 				units: unitEnum(units)
 			});
+			setPrefs({ dateFormat, units });
+			await invalidateAll();
 			saved = true;
 			setTimeout(() => (saved = false), 1500);
 		} catch (e) {
 			error = (e as Error).message;
+		} finally {
+			savingFormats = false;
 		}
 	}
 
@@ -232,13 +236,19 @@
 					{#if error}<span class="text-xs text-red-400">{error}</span>{/if}
 				</div>
 				<p class="mb-4 text-xs text-zinc-500">
-					Applied everywhere, on every device you sign in on.
+					{m.settings_format_scope()}
 				</p>
 
 				<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 					<div>
 						<label for="date-fmt" class="mb-1 block text-xs text-zinc-500">Date format</label>
-						<select id="date-fmt" bind:value={dateFormat} onchange={save} class="field w-full">
+						<select
+							id="date-fmt"
+							bind:value={dateFormat}
+							onchange={save}
+							disabled={savingFormats}
+							class="field w-full"
+						>
 							<option value="">Locale default</option>
 							<option value="iso">ISO — 2026-06-02</option>
 							<option value="us">US — 06/02/2026</option>
@@ -246,8 +256,16 @@
 						</select>
 					</div>
 					<div>
-						<label for="unit-fmt" class="mb-1 block text-xs text-zinc-500">Units</label>
-						<select id="unit-fmt" bind:value={units} onchange={save} class="field w-full">
+						<label for="unit-fmt" class="mb-1 block text-xs text-zinc-500"
+							>{m.settings_cycling_units()}</label
+						>
+						<select
+							id="unit-fmt"
+							bind:value={units}
+							onchange={save}
+							disabled={savingFormats}
+							class="field w-full"
+						>
 							<option value="metric">Metric — km, m</option>
 							<option value="imperial">Imperial — mi, ft</option>
 						</select>
