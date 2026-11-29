@@ -203,7 +203,7 @@
 				</header>
 				<div class="surface overflow-hidden">
 					<div class="table-scroll">
-						<table class="data-table w-full text-sm">
+						<table class="stats-table data-table w-full text-sm">
 							<thead class="text-xs text-quiet">
 								<tr>
 									<th class="px-4 py-2 text-left font-medium">{m.stats_year()}</th>
@@ -272,7 +272,7 @@
 					/>
 				</FilterSheet>
 				<div class="surface table-scroll mt-2">
-					<table class="data-table w-full text-sm [--table-name-min:2.75rem]">
+					<table class="stats-table data-table w-full text-sm [--table-name-min:2.75rem]">
 						<thead class="text-xs text-quiet">
 							<tr>
 								{#each sportColumns as column (column.key)}
@@ -358,6 +358,15 @@
 
 	.current-year {
 		background: var(--surface-active);
+	}
+
+	@media (width < 22rem) {
+		.stats-table {
+			--table-name-min: 2.5rem;
+		}
+		.stats-table :global(:is(th, td)) {
+			padding-inline: 0.0625rem;
+		}
 	}
 
 	@media (width < 48rem) {
