@@ -29,9 +29,9 @@ func (s *StatsServer) GetStats(ctx context.Context, req *v1.GetStatsRequest) (*v
 	if err != nil {
 		return nil, err
 	}
-	res, err := st.Get(ctx, userID)
+	res, err := st.GetForYear(ctx, userID, int(req.GetYear()))
 	if err != nil {
-		return nil, connectError(connectrpc.CodeInternal, fmt.Errorf("stats: %w", err))
+		return nil, actionErr(fmt.Errorf("stats: %w", err))
 	}
 	out := &v1.GetStatsResponse{Totals: totalsToProto(res.Totals), BySport: facetsToProto(res.BySport), ByDiscipline: facetsToProto(res.ByDiscipline)}
 	for _, y := range res.ByYear {

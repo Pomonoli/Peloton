@@ -109,6 +109,7 @@ type ActivityListFilter struct {
 	// unbounded — used for the dashboard's "this week" / "last week" drill-down.
 	From time.Time
 	To   time.Time
+	Year int // UTC calendar year, 0 = any; intersects From/To
 
 	// Classification flags — tri-state: nil = any, true/false = must match.
 	IsVirtual *bool
@@ -136,6 +137,12 @@ type ActivityListFilter struct {
 
 	Limit  int // <= 0 → default
 	Offset int // page offset; 0 = first page
+}
+
+// ActivityYearBounds returns the half-open UTC range for a calendar year.
+func ActivityYearBounds(year int) (start, end time.Time) {
+	start = time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC)
+	return start, start.AddDate(1, 0, 0)
 }
 
 // ActivityReader reads merged activities: lookups, lists, feeds and dashboard aggregates.
@@ -181,7 +188,7 @@ type ActivityReader interface {
 	// TrainingStressDays returns UTC days with activities before end, in ascending order.
 	TrainingStressDays(ctx context.Context, userID domain.UserID, end time.Time) ([]TrainingStressDay, error)
 	CyclingWeeks(ctx context.Context, userID domain.UserID, start, end time.Time) ([]CyclingWeek, error)
-	ActivitySportTotals(ctx context.Context, userID domain.UserID) ([]ActivitySportTotals, error)
+	ActivitySportTotals(ctx context.Context, userID domain.UserID, filter ActivityListFilter) ([]ActivitySportTotals, error)
 
 	// ActivityYearStats returns per-calendar-year totals (newest year first).
 	ActivityYearStats(ctx context.Context, userID domain.UserID) ([]ActivityYearStat, error)

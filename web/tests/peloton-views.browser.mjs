@@ -838,9 +838,6 @@ try {
 			`Stats tables require horizontal scrolling at ${width}px`
 		);
 		await main.getByText('Moving time 1:15:00 · 36.00 km/h', { exact: true }).waitFor();
-		await main.getByLabel('Year', { exact: true }).selectOption('2025');
-		assert.equal(await main.getByRole('rowheader', { name: '2026' }).count(), 0);
-		await main.getByRole('rowheader', { name: '2025' }).waitFor();
 		assert.equal(
 			await main.getByRole('link', { name: /Longest distance/ }).getAttribute('href'),
 			'/activities/mira-ride?member=mira'

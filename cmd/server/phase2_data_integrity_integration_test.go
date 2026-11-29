@@ -100,7 +100,7 @@ func TestAPI_ReferenceUTCYearAndWeightedCyclingSpeed(t *testing.T) {
 	}
 	defer pool.Close()
 	repo := postgres.NewActivityRepo(pool)
-	totals, err := repo.ActivitySportTotals(t.Context(), rider.userID)
+	totals, err := repo.ActivitySportTotals(t.Context(), rider.userID, port.ActivityListFilter{})
 	if err != nil || len(totals) != 1 || totals[0].Count != 4 || totals[0].DistanceM != 54_000 || totals[0].MovingS != 10_800 {
 		t.Fatalf("cycling totals = %+v, %v", totals, err)
 	}
@@ -111,11 +111,11 @@ func TestAPI_ReferenceUTCYearAndWeightedCyclingSpeed(t *testing.T) {
 		years[1].Year != 2025 || years[1].Count != 1 || years[1].DistanceM != 18_000 {
 		t.Fatalf("year totals = %+v, %v", years, err)
 	}
-	points, err := repo.ListSpeedDistance(t.Context(), rider.userID, port.ActivityListFilter{}, 2025)
+	points, err := repo.ListSpeedDistance(t.Context(), rider.userID, port.ActivityListFilter{Year: 2025})
 	if err != nil || len(points) != 1 || points[0].SpeedMps != 10 {
 		t.Fatalf("2025 Speed vs Distance = %+v, %v", points, err)
 	}
-	points, err = repo.ListSpeedDistance(t.Context(), rider.userID, port.ActivityListFilter{From: start.Add(time.Hour)}, 2025)
+	points, err = repo.ListSpeedDistance(t.Context(), rider.userID, port.ActivityListFilter{Year: 2025, From: start.Add(time.Hour)})
 	if err != nil || len(points) != 0 {
 		t.Fatalf("year/date intersection = %+v, %v", points, err)
 	}

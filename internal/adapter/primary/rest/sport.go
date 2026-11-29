@@ -12,7 +12,9 @@ import (
 // its facets and aggregates. It does not authorize access to any data.
 func WithSportScope(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, "/cairn.v1.GearService/") {
+		path := r.URL.Path
+		if !strings.HasPrefix(path, "/api/") && !strings.HasPrefix(path, "/cairn.v1.GearService/") &&
+			path != "/cairn.v1.StatsService/GetStats" {
 			next.ServeHTTP(w, r)
 			return
 		}

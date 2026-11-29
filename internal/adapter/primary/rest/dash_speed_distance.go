@@ -15,16 +15,13 @@ func (h *DashboardHandlers) speedDistance(w http.ResponseWriter, r *http.Request
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
 	query := r.URL.Query()
-	var year int
-	if raw := query.Get("year"); raw != "" {
-		var err error
-		year, err = strconv.Atoi(raw)
-		if err != nil || year < 1 || year > 9999 {
-			writeActionError(w, port.NewActionError(port.ActionErrorInvalid, "Invalid Stats year"), "")
-			return
-		}
+	year, ok := statsYear(w, query.Get("year"))
+	if !ok {
+		return
 	}
-	points, err := h.SpeedDistance.ListSpeedDistance(ctx, rider, dashActivityFilter(query), year)
+	filter := dashActivityFilter(query)
+	filter.Year = year
+	points, err := h.SpeedDistance.ListSpeedDistance(ctx, rider, filter)
 	if err != nil {
 		h.Log.Debug("load speed versus distance", "error", err)
 		http.Error(w, "Unable to load speed versus distance", http.StatusInternalServerError)
@@ -42,4 +39,16 @@ func (h *DashboardHandlers) speedDistance(w http.ResponseWriter, r *http.Request
 		out = append(out, point{p.ID.String(), p.Title, p.Start, p.DistanceM / 1000, p.SpeedMps * 3.6})
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func statsYear(w http.ResponseWriter, raw string) (int, bool) {
+	if raw == "" {
+		return 0, true
+	}
+	year, err := strconv.Atoi(raw)
+	if err != nil || year < 1 || year > 9999 {
+		writeActionError(w, port.NewActionError(port.ActionErrorInvalid, "Invalid Stats year"), "")
+		return 0, false
+	}
+	return year, true
 }

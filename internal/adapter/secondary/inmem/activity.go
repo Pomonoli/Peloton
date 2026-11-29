@@ -74,7 +74,7 @@ func (r *ActivityRepo) ActivityTotals(ctx context.Context, userID domain.UserID)
 	defer r.mu.Unlock()
 	var out port.ActivityTotalsResult
 	for _, a := range r.Activities {
-		if a.UserID == userID && a.DeletedAt == nil && (!port.IsCommunityActivityRead(ctx) || (!a.HiddenByAdmin && !a.ProviderRestricted)) {
+		if readableActivity(ctx, a, userID) {
 			out.Count++
 		}
 	}
@@ -86,7 +86,7 @@ func (r *ActivityRepo) ActivityTotalsForRange(ctx context.Context, userID domain
 	defer r.mu.Unlock()
 	var out port.ActivityTotalsResult
 	for _, a := range r.Activities {
-		if a.UserID != userID || a.DeletedAt != nil || (port.IsCommunityActivityRead(ctx) && (a.HiddenByAdmin || a.ProviderRestricted)) || a.StartTime.Before(start) || !a.StartTime.Before(end) {
+		if !readableActivity(ctx, a, userID) || a.StartTime.Before(start) || !a.StartTime.Before(end) {
 			continue
 		}
 		out.Count++
@@ -350,12 +350,18 @@ func (r *ActivityRepo) live(ctx context.Context, userID domain.UserID) []domain.
 	defer r.mu.Unlock()
 	var out []domain.Activity
 	for _, a := range r.Activities {
-		if a.UserID == userID && a.DeletedAt == nil && (!port.IsCommunityActivityRead(ctx) || (!a.HiddenByAdmin && !a.ProviderRestricted)) {
+		if readableActivity(ctx, a, userID) {
 			out = append(out, a)
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].StartTime.After(out[j].StartTime) })
 	return out
+}
+
+func readableActivity(ctx context.Context, a domain.Activity, userID domain.UserID) bool {
+	sport := port.Sport(ctx)
+	return a.UserID == userID && a.DeletedAt == nil && (sport == "" || a.Type == sport) &&
+		(!port.IsCommunityActivityRead(ctx) || (!a.HiddenByAdmin && !a.ProviderRestricted))
 }
 
 // matches applies the filter dimensions the fake supports: type, discipline,
@@ -371,6 +377,9 @@ func matches(a domain.Activity, f port.ActivityListFilter, ignoreType, ignoreDis
 		return false
 	}
 	if !f.To.IsZero() && !a.StartTime.Before(f.To) {
+		return false
+	}
+	if f.Year > 0 && a.StartTime.UTC().Year() != f.Year {
 		return false
 	}
 	return matchesGear(a, f.GearIDs)
@@ -424,6 +433,11 @@ func (r *ActivityRepo) ListActivitiesFiltered(ctx context.Context, userID domain
 	switch f.Sort {
 	case "date_asc":
 		sort.Slice(hits, func(i, j int) bool { return hits[i].StartTime.Before(hits[j].StartTime) })
+	case "distance_desc":
+		sort.SliceStable(hits, func(i, j int) bool {
+			left, right := hits[i].Summary.DistanceM, hits[j].Summary.DistanceM
+			return left != nil && (right == nil || *left > *right)
+		})
 	case "moving_duration_desc":
 		sort.SliceStable(hits, func(i, j int) bool { return hits[i].MovingDuration > hits[j].MovingDuration })
 	}
@@ -571,13 +585,16 @@ func (r *ActivityRepo) CyclingWeeks(ctx context.Context, userID domain.UserID, s
 	return weeks, nil
 }
 
-func (r *ActivityRepo) ActivitySportTotals(ctx context.Context, userID domain.UserID) ([]port.ActivitySportTotals, error) {
+func (r *ActivityRepo) ActivitySportTotals(ctx context.Context, userID domain.UserID, filter port.ActivityListFilter) ([]port.ActivitySportTotals, error) {
 	type sport struct {
 		port.ActivitySportTotals
 		pairedDistance, pairedTime float64
 	}
 	bySport := map[domain.ActivityType]sport{}
 	for _, a := range r.live(ctx, userID) {
+		if !matches(a, filter, false, false) {
+			continue
+		}
 		s := bySport[a.Type]
 		s.Type = a.Type
 		s.Count++

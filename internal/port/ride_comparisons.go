@@ -15,7 +15,7 @@ type SpeedDistancePoint struct {
 }
 
 type SpeedDistanceReader interface {
-	ListSpeedDistance(ctx context.Context, rider domain.UserID, filter ActivityListFilter, year int) ([]SpeedDistancePoint, error)
+	ListSpeedDistance(ctx context.Context, rider domain.UserID, filter ActivityListFilter) ([]SpeedDistancePoint, error)
 }
 
 type SharedRideRecording struct {

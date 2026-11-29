@@ -72,6 +72,61 @@ function workoutFor(running, viewingNick) {
 	};
 }
 
+function statsWorkouts(workout, year) {
+	const older = {
+		...workout,
+		id: workout.id + '-2025',
+		title: workout.title + ' in 2025',
+		start_time: '2025-11-20T10:00:00Z',
+		distance_m: workout.distance_m * 0.4,
+		moving_duration_s: workout.moving_duration_s / 2,
+		avg_speed_mps: workout.avg_speed_mps * 0.8
+	};
+	return [workout, older].filter((item) => !year || item.start_time.startsWith(year));
+}
+
+function statsFixture(workout, year, running) {
+	const activities = statsWorkouts(workout, year);
+	const by_year = activities.map((item) => ({
+		year: Number(item.start_time.slice(0, 4)),
+		count: 1,
+		distance_m: item.distance_m,
+		moving_s: item.moving_duration_s,
+		elevation_gain_m: item.elevation_gain_m
+	}));
+	const totals = {
+		count: activities.length,
+		distance_m: activities.reduce((sum, item) => sum + item.distance_m, 0),
+		moving_s: activities.reduce((sum, item) => sum + item.moving_duration_s, 0),
+		elevation_gain_m: activities.length * workout.elevation_gain_m
+	};
+	return {
+		totals,
+		// The last workout from 2024 was removed after the year list loaded.
+		by_year: year ? by_year : [...by_year, { ...by_year[0], year: 2024 }],
+		records: { longest_distance: activities[0] ?? null, longest_duration: activities[0] ?? null },
+		sport_totals: activities.length
+			? [{ value: workout.type, ...totals, speed_kmh: (3.6 * totals.distance_m) / totals.moving_s }]
+			: [],
+		running_periods: running
+			? by_year.flatMap((row) => {
+					const starts = {
+						month: row.year + '-11-01',
+						week: row.year === 2026 ? '2026-11-16' : '2025-11-17',
+						year: row.year + '-01-01'
+					};
+					return Object.entries(starts).map(([period, start]) => ({
+						period,
+						start,
+						count: row.count,
+						distance_m: row.distance_m,
+						average_pace_s_per_km: (1000 * row.moving_s) / row.distance_m
+					}));
+				})
+			: []
+	};
+}
+
 async function verifySports(context, colorScheme, width) {
 	const page = await context.newPage();
 	page.setDefaultTimeout(10000);
@@ -89,6 +144,7 @@ async function verifySports(context, colorScheme, width) {
 		const path = url.pathname;
 		const running = requestSport(route.request()) === 'run';
 		const workout = workoutFor(running, url.searchParams.get('member') === 'nick');
+		const year = url.searchParams.get('year');
 		const totals = {
 			count: 1,
 			distance_m: workout.distance_m,
@@ -163,8 +219,14 @@ async function verifySports(context, colorScheme, width) {
 				activities: [workout],
 				facets: { types: [], disciplines: [], years: [] }
 			},
-			'/api/stats': { totals, records: {}, by_year: [], by_discipline: [], sport_totals: [] },
-			'/api/stats/speed-distance': [],
+			'/api/stats': statsFixture(workout, year, running),
+			'/api/stats/speed-distance': statsWorkouts(workout, year).map((item) => ({
+				id: item.id,
+				title: item.title,
+				start: item.start_time,
+				distance_km: item.distance_m / 1000,
+				speed_kmh: item.avg_speed_mps * 3.6
+			})),
 			'/api/records': {
 				records: [
 					{
@@ -337,7 +399,8 @@ async function verifyMemberProfile(page, sport, width, holdMember) {
 	await seeLayout(page, sport);
 
 	await scopedRequest(page, sport, '/api/stats', () => navigate('/stats', 'Insights'), 'nick');
-	await page.locator('main').getByRole('heading', { name: 'Stats', exact: true }).waitFor();
+	await verifyStatsYears(page, workout, sport);
+	await seeLayout(page, sport);
 	await scopedRequest(page, sport, '/api/records', () => navigate('/records', 'Insights'), 'nick');
 	const record = page
 		.locator('main')
@@ -452,6 +515,69 @@ async function verifyMemberProfile(page, sport, width, holdMember) {
 	await page.locator('main').getByText(workoutFor(running, false).title, { exact: true }).waitFor();
 	assert.equal(await memberIndicator.count(), 0);
 	assert.equal(await page.getByText(otherWorkout.title, { exact: true }).count(), 0);
+}
+
+async function verifyStatsYears(page, workout, sport) {
+	const running = sport === 'run';
+	const main = page.locator('main');
+	const year = main.getByLabel('Year', { exact: true });
+	const scatter = main.getByRole('region', {
+		name: running ? 'Pace vs Distance' : 'Speed vs Distance'
+	});
+	const trends = main.getByRole('region', { name: 'Running trends' });
+	const recordLink = (label) => main.getByRole('link', { name: label });
+	const checkRecords = async (item) => {
+		for (const name of [/Longest distance/, /Longest moving time/]) {
+			const link = recordLink(name);
+			await link.getByText(item.title, { exact: true }).waitFor();
+			const url = new URL(await link.getAttribute('href'), origin);
+			assert.equal(url.pathname, '/activities/' + item.id);
+			assert.equal(url.searchParams.get('member'), 'nick');
+			assert.equal(url.searchParams.get('sport'), running ? 'run' : null);
+		}
+	};
+	await year.waitFor();
+	assert.equal(await year.locator('option:checked').textContent(), 'All time');
+	await checkRecords(workout);
+	await scatter.getByRole('link', { name: /in 2025/ }).waitFor();
+	if (running) await trends.getByRole('button', { name: 'Weekly' }).click();
+
+	await year.selectOption('2025');
+	const [older] = statsWorkouts(workout, '2025');
+	await checkRecords(older);
+	const totals = main.getByRole('region', { name: 'Totals for 2025' });
+	await totals.getByText(running ? '2.00 km' : '16.00 km', { exact: true }).waitFor();
+	const sportRow = main
+		.getByRole('row')
+		.filter({ has: page.getByRole('rowheader', { name: running ? 'Run' : 'Ride', exact: true }) });
+	await sportRow.getByRole('cell', { name: running ? '6:45 /km' : '28.80 km/h' }).waitFor();
+	assert.equal(await main.getByRole('rowheader', { name: '2026', exact: true }).count(), 0);
+	await scatter.getByRole('link', { name: /in 2025/ }).waitFor();
+	assert.equal(await scatter.getByRole('link').count(), 1);
+	if (running) {
+		assert.equal(
+			await trends.getByRole('button', { name: 'Weekly' }).getAttribute('aria-pressed'),
+			'true'
+		);
+		await trends.getByRole('rowheader', { name: 'Nov 17, 2025' }).waitFor();
+		assert.equal(await trends.getByRole('rowheader').count(), 1);
+	}
+
+	await year.selectOption('2024');
+	await main.getByText('No activities in 2024.', { exact: true }).waitFor();
+	assert.equal(await recordLink(/Longest/).count(), 0);
+	assert.equal(await trends.count(), 0);
+	await scatter.getByText(running ? /^No runs/ : /^No cycling activities/).waitFor();
+	assert.equal(await scatter.getByRole('link').count(), 0);
+
+	await year.selectOption('2026');
+	await checkRecords(workout);
+	await main.getByRole('heading', { name: 'Totals for 2026' }).waitFor();
+	await year.selectOption('all');
+	await main.getByRole('heading', { name: 'Lifetime totals' }).waitFor();
+	await checkRecords(workout);
+	await scatter.getByRole('link', { name: /in 2025/ }).waitFor();
+	assert.equal(await scatter.getByRole('link').count(), 2);
 }
 
 async function verifyLoginReturn(page, setSignedIn) {

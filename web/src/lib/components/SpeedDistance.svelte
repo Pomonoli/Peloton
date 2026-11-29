@@ -235,7 +235,9 @@
 		<p role="status" class="text-sm text-quiet">{m.ride_loading()}</p>
 	{:else if failed}
 		<div class="flex items-center gap-3 text-sm">
-			<p role="alert" class="text-quiet">{m.stats_speed_distance_failed()}</p>
+			<p role="alert" class="text-quiet">
+				{running ? m.sport_pace_distance_failed() : m.stats_speed_distance_failed()}
+			</p>
 			<button
 				type="button"
 				class="min-h-10 text-accent-300 hover:underline"
@@ -344,7 +346,9 @@
 				{/if}
 			</div>
 		{:else if !loading && !failed}
-			<p class="py-4 text-sm text-quiet">{m.stats_speed_distance_empty()}</p>
+			<p class="py-4 text-sm text-quiet">
+				{running ? m.sport_pace_distance_empty() : m.stats_speed_distance_empty()}
+			</p>
 		{/if}
 	</div>
 </section>

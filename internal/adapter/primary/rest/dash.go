@@ -93,7 +93,11 @@ func (h *DashboardHandlers) stats(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	st, err := h.Stats.Get(ctx, userID)
+	year, ok := statsYear(w, r.URL.Query().Get("year"))
+	if !ok {
+		return
+	}
+	st, err := h.Stats.GetForYear(ctx, userID, year)
 	if err != nil {
 		http.Error(w, "stats failed", http.StatusInternalServerError)
 		return

@@ -84,24 +84,27 @@
 	let loading = $state(true);
 
 	let selectedYear = $state('all');
-	const years = $derived(s?.by_year ?? []);
-	const displayedYears = $derived(
-		selectedYear === 'all' ? years : years.filter((year) => String(year.year) === selectedYear)
+	let years = $state<Year[]>([]);
+	const totalsLabel = $derived(
+		selectedYear === 'all' ? m.stats_lifetime() : m.stats_year_totals({ year: selectedYear })
 	);
 
 	$effect(() => {
-		const url = memberURL('/api/stats', data.member);
+		const year = selectedYear;
+		const path = year === 'all' ? '/api/stats' : `/api/stats?year=${year}`;
+		const url = memberURL(path, data.member);
 		const controller = new AbortController();
 		const { signal } = controller;
 		loading = true;
 		s = null;
-		selectedYear = 'all';
 		void (async () => {
 			try {
 				const res = await fetch(url, { signal });
 				if (!res.ok) return;
 				const next: Stats = await res.json();
-				if (!signal.aborted) s = next;
+				if (signal.aborted) return;
+				s = next;
+				if (year === 'all') years = next.by_year;
 			} catch {
 				// The error state below covers unavailable statistics.
 			} finally {
@@ -139,11 +142,13 @@
 	{:else if !s}
 		<p role="alert" class="surface state-panel">{m.stats_failed()}</p>
 	{:else if s.totals.count === 0}
-		<p class="surface state-panel">{m.activities_empty()}</p>
+		<p role="status" class="surface state-panel">
+			{selectedYear === 'all' ? m.activities_empty() : m.stats_year_empty({ year: selectedYear })}
+		</p>
 	{:else}
-		<section aria-labelledby="lifetime-totals">
-			<h2 id="lifetime-totals" class="section-title mb-2">{m.stats_lifetime()}</h2>
-			<MetricStrip metrics={activityMetrics(s.totals)} label={m.stats_lifetime()} />
+		<section aria-labelledby="stats-totals">
+			<h2 id="stats-totals" class="section-title mb-2">{totalsLabel}</h2>
+			<MetricStrip metrics={activityMetrics(s.totals)} label={totalsLabel} />
 		</section>
 
 		<section aria-labelledby="stats-records">
@@ -229,7 +234,7 @@
 								</tr>
 							</thead>
 							<tbody>
-								{#each displayedYears as y (y.year)}
+								{#each s.by_year as y (y.year)}
 									<tr
 										class="border-t border-zinc-800/70"
 										class:current-year={y.year === new Date().getFullYear()}
@@ -327,8 +332,8 @@
 		{/if}
 	{/if}
 
-	{#if running && s?.running_periods?.length}
-		<RunningTrends periods={s.running_periods} />
+	{#if running}
+		<RunningTrends periods={s?.running_periods ?? []} />
 	{/if}
 
 	{#if data.user}

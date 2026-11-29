@@ -34,7 +34,11 @@
 	);
 </script>
 
-<section class="min-w-0 surface p-3 sm:p-4" aria-labelledby="running-trends">
+<section
+	class="min-w-0 surface p-3 sm:p-4"
+	aria-labelledby="running-trends"
+	hidden={!periods.length}
+>
 	<div class="flex flex-wrap items-baseline justify-between gap-2">
 		<h2 class="section-title" id="running-trends">{m.sport_running_trends()}</h2>
 		<div class="flex flex-wrap gap-1" role="group" aria-label={m.sport_running_trends()}>

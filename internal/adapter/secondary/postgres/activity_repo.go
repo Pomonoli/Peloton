@@ -1162,6 +1162,11 @@ func activityFilterConds(
 	if !filter.To.IsZero() {
 		add("start_time < $%d", filter.To)
 	}
+	if filter.Year > 0 {
+		start, end := port.ActivityYearBounds(filter.Year)
+		add("start_time >= $%d", start)
+		add("start_time < $%d", end)
+	}
 	if len(filter.GearIDs) > 0 {
 		add("gear_id = ANY($%d)", gearIDParams(filter.GearIDs))
 	}
@@ -1691,13 +1696,15 @@ func (r *ActivityRepo) CyclingWeeks(ctx context.Context, userID domain.UserID, s
 	}, "scan cycling week", "iterate cycling weeks")
 }
 
-func (r *ActivityRepo) ActivitySportTotals(ctx context.Context, userID domain.UserID) ([]port.ActivitySportTotals, error) {
+func (r *ActivityRepo) ActivitySportTotals(ctx context.Context, userID domain.UserID, filter port.ActivityListFilter) ([]port.ActivitySportTotals, error) {
+	conds, args := activityFilterConds(userID, filter, "")
+	where := strings.Join(conds, " AND ") + communityReadSQL(ctx, "") + sportReadSQL(ctx, "type")
 	rows, err := dbtx(ctx, r.pool).Query(ctx, `
 		SELECT type, count(*), COALESCE(sum(distance_m), 0), COALESCE(sum(moving_duration_s), 0),
 		       3.6 * sum(distance_m) FILTER (WHERE distance_m >= 0 AND distance_m < 'Infinity'::float8 AND moving_duration_s > 0 AND moving_duration_s <= elapsed_duration_s) /
 		       NULLIF(sum(moving_duration_s) FILTER (WHERE distance_m >= 0 AND distance_m < 'Infinity'::float8 AND moving_duration_s > 0 AND moving_duration_s <= elapsed_duration_s), 0)
-		FROM activities WHERE user_id = $1 AND deleted_at IS NULL`+communityReadSQL(ctx, "")+sportReadSQL(ctx, "type")+`
-		GROUP BY type ORDER BY count(*) DESC, type`, userID.UUID())
+		FROM activities WHERE `+where+`
+		GROUP BY type ORDER BY count(*) DESC, type`, args...)
 	if err != nil {
 		return nil, err
 	}

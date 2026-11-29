@@ -48,29 +48,45 @@ type StatsResult struct {
 	RunningPeriods  []port.RunningPeriod
 }
 
-// Get computes the stats page.
+// Get computes the all-time stats page.
 func (s *Stats) Get(ctx context.Context, userID domain.UserID) (StatsResult, error) {
-	totals, err := s.activities.ActivityTotals(ctx, userID)
+	return s.GetForYear(ctx, userID, 0)
+}
+
+// GetForYear computes the stats page for a UTC calendar year. Zero means all time.
+func (s *Stats) GetForYear(ctx context.Context, userID domain.UserID, year int) (StatsResult, error) {
+	if year < 0 || year > 9999 {
+		return StatsResult{}, port.NewActionError(port.ActionErrorInvalid, "Invalid Stats year")
+	}
+	filter := port.ActivityListFilter{Year: year}
+	totals, err := s.totalsForYear(ctx, userID, year)
 	if err != nil {
 		return StatsResult{}, fmt.Errorf("activity totals: %w", err)
 	}
 	out := StatsResult{Totals: totals}
-	out.BySport, out.ByDiscipline, _, _ = s.activities.ActivityFacets(ctx, userID, port.ActivityListFilter{})
-	out.SportTotals, err = s.activities.ActivitySportTotals(ctx, userID)
+	out.BySport, out.ByDiscipline, _, _ = s.activities.ActivityFacets(ctx, userID, filter)
+	out.SportTotals, err = s.activities.ActivitySportTotals(ctx, userID, filter)
 	if err != nil {
 		return StatsResult{}, fmt.Errorf("totals by sport: %w", err)
 	}
-	out.ByYear, _ = s.activities.ActivityYearStats(ctx, userID)
-	out.LongestDistance = s.first(ctx, userID, "distance_desc")
+	if year == 0 {
+		out.ByYear, _ = s.activities.ActivityYearStats(ctx, userID)
+	} else if totals.Count > 0 {
+		out.ByYear = []port.ActivityYearStat{{
+			Year: year, Count: totals.Count, DistanceM: totals.DistanceM,
+			MovingS: totals.MovingS, ElevationGainM: totals.ElevationGainM,
+		}}
+	}
+	out.LongestDistance = s.first(ctx, userID, filter, "distance_desc")
 	if out.LongestDistance != nil && out.LongestDistance.Summary.DistanceM == nil {
 		out.LongestDistance = nil
 	}
-	out.LongestDuration = s.first(ctx, userID, "moving_duration_desc")
+	out.LongestDuration = s.first(ctx, userID, filter, "moving_duration_desc")
 	if out.LongestDuration != nil && out.LongestDuration.MovingDuration <= 0 {
 		out.LongestDuration = nil
 	}
 	if trendReader, ok := s.activities.(port.RunningTrendsReader); ok && port.Sport(ctx) == domain.ActivityTypeRun {
-		out.RunningPeriods, err = trendReader.RunningTrends(ctx, userID)
+		out.RunningPeriods, err = trendReader.RunningTrends(ctx, userID, filter)
 		if err != nil {
 			return StatsResult{}, err
 		}
@@ -78,8 +94,17 @@ func (s *Stats) Get(ctx context.Context, userID domain.UserID) (StatsResult, err
 	return out, nil
 }
 
-func (s *Stats) first(ctx context.Context, userID domain.UserID, sort string) *domain.Activity {
-	acts, _, err := s.activities.ListActivitiesFiltered(ctx, userID, port.ActivityListFilter{Sort: sort, Limit: 1})
+func (s *Stats) totalsForYear(ctx context.Context, userID domain.UserID, year int) (port.ActivityTotalsResult, error) {
+	if year == 0 {
+		return s.activities.ActivityTotals(ctx, userID)
+	}
+	start, end := port.ActivityYearBounds(year)
+	return s.activities.ActivityTotalsForRange(ctx, userID, start, end)
+}
+
+func (s *Stats) first(ctx context.Context, userID domain.UserID, filter port.ActivityListFilter, sort string) *domain.Activity {
+	filter.Sort, filter.Limit = sort, 1
+	acts, _, err := s.activities.ListActivitiesFiltered(ctx, userID, filter)
 	if err != nil || len(acts) == 0 {
 		return nil
 	}

@@ -92,7 +92,7 @@ type StatsServiceClient interface {
 	// start) with their ranges so a client can link into the list.
 	// Scope: activities:read.
 	GetOverview(context.Context, *v1.GetOverviewRequest) (*v1.GetOverviewResponse, error)
-	// Lifetime totals, per-sport and per-discipline split, per-year
+	// Totals, per-sport and per-discipline split, per-year
 	// breakdown and the longest activities (GET /api/stats).
 	// Scope: activities:read.
 	GetStats(context.Context, *v1.GetStatsRequest) (*v1.GetStatsResponse, error)
@@ -123,7 +123,7 @@ type StatsServiceHandler interface {
 	// start) with their ranges so a client can link into the list.
 	// Scope: activities:read.
 	GetOverview(context.Context, *v1.GetOverviewRequest) (*v1.GetOverviewResponse, error)
-	// Lifetime totals, per-sport and per-discipline split, per-year
+	// Totals, per-sport and per-discipline split, per-year
 	// breakdown and the longest activities (GET /api/stats).
 	// Scope: activities:read.
 	GetStats(context.Context, *v1.GetStatsRequest) (*v1.GetStatsResponse, error)

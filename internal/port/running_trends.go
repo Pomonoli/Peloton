@@ -15,5 +15,5 @@ type RunningPeriod struct {
 }
 
 type RunningTrendsReader interface {
-	RunningTrends(ctx context.Context, userID domain.UserID) ([]RunningPeriod, error)
+	RunningTrends(ctx context.Context, userID domain.UserID, filter ActivityListFilter) ([]RunningPeriod, error)
 }

@@ -108,6 +108,19 @@ func TestStatsServerStatsAndHeatmap(t *testing.T) {
 	if err != nil || st.GetTotals().GetCount() != 1 || st.GetLongestDistance().GetId() != id.String() || len(st.GetByYear()) != 1 {
 		t.Fatalf("stats %v %v", st, err)
 	}
+	year := st.GetByYear()[0].GetYear()
+	filtered, err := s.GetStats(ctx, &v1.GetStatsRequest{Year: year})
+	if err != nil || filtered.GetTotals().GetCount() != 1 || filtered.GetLongestDistance().GetId() != id.String() {
+		t.Fatalf("filtered stats %v %v", filtered, err)
+	}
+	empty, err := s.GetStats(ctx, &v1.GetStatsRequest{Year: year - 1})
+	if err != nil || empty.GetTotals().GetCount() != 0 || len(empty.GetByYear()) != 0 ||
+		empty.GetLongestDistance() != nil || empty.GetLongestDuration() != nil {
+		t.Fatalf("empty stats %v %v", empty, err)
+	}
+	if _, err := s.GetStats(ctx, &v1.GetStatsRequest{Year: -1}); connectrpc.CodeOf(err) != connectrpc.CodeInvalidArgument {
+		t.Fatalf("invalid stats year: %v", err)
+	}
 	hm, err := s.GetHeatmap(ctx, &v1.GetHeatmapRequest{Resolution: v1.GetHeatmapRequest_RESOLUTION_5S})
 	if err != nil || hm.GetMatched() != 1 || len(hm.GetTracks()) != 1 || hm.GetTracks()[0].GetPolyline().GetEncoded() == "" || hm.GetTracks()[0].GetPolyline().GetPrecision() != 5 {
 		t.Fatalf("heatmap %v %v", hm, err)

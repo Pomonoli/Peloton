@@ -216,7 +216,9 @@ func (x *GetOverviewResponse) GetLastWeekRange() *TimeRange {
 type GetStatsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Local member username or ID. Empty selects the caller.
-	Member        string `protobuf:"bytes,1,opt,name=member,proto3" json:"member,omitempty"`
+	Member string `protobuf:"bytes,1,opt,name=member,proto3" json:"member,omitempty"`
+	// UTC calendar year, from 1 to 9999. Zero selects all time.
+	Year          int32 `protobuf:"varint,2,opt,name=year,proto3" json:"year,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -256,6 +258,13 @@ func (x *GetStatsRequest) GetMember() string {
 		return x.Member
 	}
 	return ""
+}
+
+func (x *GetStatsRequest) GetYear() int32 {
+	if x != nil {
+		return x.Year
+	}
+	return 0
 }
 
 type YearStat struct {
@@ -340,7 +349,7 @@ type GetStatsResponse struct {
 	BySport      []*Facet               `protobuf:"bytes,2,rep,name=by_sport,json=bySport,proto3" json:"by_sport,omitempty"`
 	ByDiscipline []*Facet               `protobuf:"bytes,3,rep,name=by_discipline,json=byDiscipline,proto3" json:"by_discipline,omitempty"`
 	ByYear       []*YearStat            `protobuf:"bytes,4,rep,name=by_year,json=byYear,proto3" json:"by_year,omitempty"`
-	// Longest by distance / by elapsed time; unset without activities.
+	// Longest by distance / by moving time; unset without a matching record.
 	LongestDistance *Activity `protobuf:"bytes,5,opt,name=longest_distance,json=longestDistance,proto3" json:"longest_distance,omitempty"`
 	LongestDuration *Activity `protobuf:"bytes,6,opt,name=longest_duration,json=longestDuration,proto3" json:"longest_duration,omitempty"`
 	unknownFields   protoimpl.UnknownFields
@@ -1053,9 +1062,10 @@ const file_cairn_v1_stats_proto_rawDesc = "" +
 	"\tthis_week\x18\x04 \x01(\v2\x10.cairn.v1.TotalsR\bthisWeek\x12-\n" +
 	"\tlast_week\x18\x05 \x01(\v2\x10.cairn.v1.TotalsR\blastWeek\x12;\n" +
 	"\x0fthis_week_range\x18\x06 \x01(\v2\x13.cairn.v1.TimeRangeR\rthisWeekRange\x12;\n" +
-	"\x0flast_week_range\x18\a \x01(\v2\x13.cairn.v1.TimeRangeR\rlastWeekRange\")\n" +
+	"\x0flast_week_range\x18\a \x01(\v2\x13.cairn.v1.TimeRangeR\rlastWeekRange\"=\n" +
 	"\x0fGetStatsRequest\x12\x16\n" +
-	"\x06member\x18\x01 \x01(\tR\x06member\"\x98\x01\n" +
+	"\x06member\x18\x01 \x01(\tR\x06member\x12\x12\n" +
+	"\x04year\x18\x02 \x01(\x05R\x04year\"\x98\x01\n" +
 	"\bYearStat\x12\x12\n" +
 	"\x04year\x18\x01 \x01(\x05R\x04year\x12\x14\n" +
 	"\x05count\x18\x02 \x01(\x05R\x05count\x12\x1d\n" +

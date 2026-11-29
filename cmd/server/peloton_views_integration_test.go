@@ -12,6 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protojson"
+
+	v1 "github.com/opencairn-org/cairn-core/gen/proto/cairn/v1"
 	"github.com/opencairn-org/cairn-core/internal/domain"
 	"github.com/opencairn-org/cairn-core/internal/port"
 	"github.com/opencairn-org/cairn-core/internal/usecase/activity"
@@ -112,6 +115,128 @@ func TestAPI_PelotonRiderViews(t *testing.T) {
 	}
 	assertTrainingValue(t, sunday.TSS, 49)
 	assertTrainingValue(t, mondayStress.TSS, 24.5)
+}
+
+func TestAPI_StatsYear(t *testing.T) {
+	env := newITestEnv(t)
+	owner := env.user("stats-owner", domain.UserRoleUser)
+	viewer := env.user("stats-viewer", domain.UserRoleUser)
+	firstOfYear := time.Date(2025, time.January, 1, 0, 0, 0, 0, time.UTC)
+	add := func(sport domain.ActivityType, start time.Time, distance float64, moving, elapsed time.Duration) string {
+		t.Helper()
+		result, err := env.app.IngestActivity.Execute(t.Context(), activity.IngestInput{
+			UserID: owner.userID, Provider: "manual", SourceWorkerName: "test",
+			ExternalID: fmt.Sprintf("%s-%d", sport, start.Unix()),
+			Payload: domain.ActivitySourcePayload{
+				Type: sport, StartTime: start, EndTime: start.Add(elapsed), Timezone: "UTC",
+				MovingDuration: moving, ElapsedDuration: elapsed, Summary: domain.ActivitySummary{DistanceM: &distance},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.ActivityID.String()
+	}
+	type totals struct {
+		Count    int
+		Distance float64 `json:"distance_m"`
+		Moving   float64 `json:"moving_s"`
+	}
+	type record struct {
+		ID   string
+		Type domain.ActivityType
+	}
+	type stats struct {
+		Totals totals
+		Years  []struct {
+			Year int
+			totals
+		} `json:"by_year"`
+		Sports []struct {
+			Value domain.ActivityType
+			totals
+			Speed *float64 `json:"speed_kmh"`
+		} `json:"sport_totals"`
+		Facets  []port.ActivityFacet `json:"by_sport"`
+		Trends  []port.RunningPeriod `json:"running_periods"`
+		Records struct {
+			Distance *record `json:"longest_distance"`
+			Time     *record `json:"longest_duration"`
+		}
+	}
+	add(domain.ActivityTypeRide, firstOfYear.AddDate(1, 0, 0), 1000, 5*time.Minute, 5*time.Minute)
+	for _, tc := range []struct {
+		sport domain.ActivityType
+		unit  float64
+	}{{domain.ActivityTypeRide, 1000}, {domain.ActivityTypeRun, 250}} {
+		t.Run(string(tc.sport), func(t *testing.T) {
+			oldDistance := add(tc.sport, firstOfYear.Add(-time.Second), 45*tc.unit, 70*time.Minute, 4*time.Hour)
+			oldTime := add(tc.sport, firstOfYear.AddDate(0, 0, -2), 30*tc.unit, 3*time.Hour, 3*time.Hour)
+			newDistance := add(tc.sport, firstOfYear, 20*tc.unit, 40*time.Minute, 2*time.Hour)
+			newTime := add(tc.sport, firstOfYear.AddDate(0, 0, 1), 12*tc.unit, 50*time.Minute, time.Hour)
+			query := "?member=" + owner.name + "&sport=" + string(tc.sport)
+			read := func(year string) stats {
+				t.Helper()
+				var got stats
+				routeJSON(t, viewer, "/api/stats"+query+year, &got)
+				return got
+			}
+			checkRecords := func(got stats, distance, moving string) {
+				t.Helper()
+				if got.Records.Distance == nil || got.Records.Distance.ID != distance || got.Records.Distance.Type != tc.sport ||
+					got.Records.Time == nil || got.Records.Time.ID != moving || got.Records.Time.Type != tc.sport {
+					t.Fatalf("wrong %s records: %+v / %+v", tc.sport, got.Records.Distance, got.Records.Time)
+				}
+			}
+			checkRecords(read(""), oldDistance, oldTime)
+			checkRecords(read("&year=2024"), oldDistance, oldTime)
+			got := read("&year=2025")
+			checkRecords(got, newDistance, newTime)
+			want := totals{Count: 2, Distance: 32 * tc.unit, Moving: 5400}
+			if got.Totals != want || len(got.Years) != 1 || got.Years[0].Year != 2025 || got.Years[0].totals != want ||
+				len(got.Sports) != 1 || got.Sports[0].Value != tc.sport || got.Sports[0].totals != want ||
+				got.Sports[0].Speed == nil || math.Abs(*got.Sports[0].Speed-3.6*want.Distance/want.Moving) > 1e-6 ||
+				len(got.Facets) != 1 || got.Facets[0].Value != string(tc.sport) || got.Facets[0].Count != want.Count {
+				t.Fatalf("wrong %s aggregates: %+v", tc.sport, got)
+			}
+			rpcBody := viewer.do(http.MethodPost, "/cairn.v1.StatsService/GetStats?sport="+string(tc.sport),
+				map[string]any{"member": owner.name, "year": 2025}, http.StatusOK)
+			var rpcStats v1.GetStatsResponse
+			if err := protojson.Unmarshal(rpcBody, &rpcStats); err != nil || rpcStats.GetTotals().GetCount() != int32(want.Count) ||
+				rpcStats.GetLongestDistance().GetId() != newDistance || rpcStats.GetLongestDuration().GetId() != newTime {
+				t.Fatalf("wrong %s Connect stats: %s (%v)", tc.sport, rpcBody, err)
+			}
+			if tc.sport == domain.ActivityTypeRun {
+				if len(got.Trends) != 3 {
+					t.Fatalf("expected one week, month and year: %+v", got.Trends)
+				}
+				for _, period := range got.Trends {
+					// The week starts in December and includes only the two January runs.
+					if period.Count != want.Count || period.DistanceM != want.Distance ||
+						period.AvgPaceS == nil || math.Abs(*period.AvgPaceS-1000*want.Moving/want.Distance) > 1e-6 {
+						t.Fatalf("wrong running trend: %+v", period)
+					}
+				}
+			} else if len(got.Trends) != 0 {
+				t.Fatalf("cycling exposed running trends: %+v", got.Trends)
+			}
+			var points []struct{ ID string }
+			routeJSON(t, viewer, "/api/stats/speed-distance"+query+"&year=2025", &points)
+			if len(points) != 2 || points[0].ID != newDistance || points[1].ID != newTime {
+				t.Fatalf("wrong %s scatter points: %+v", tc.sport, points)
+			}
+			emptyYear := "&year=2023"
+			if tc.sport == domain.ActivityTypeRun {
+				emptyYear = "&year=2026" // Only Cycling has an activity in this year.
+			}
+			empty := read(emptyYear)
+			if empty.Totals != (totals{}) || empty.Records.Distance != nil || empty.Records.Time != nil ||
+				len(empty.Years)+len(empty.Sports)+len(empty.Facets)+len(empty.Trends) != 0 {
+				t.Fatalf("wrong empty %s stats: %+v", tc.sport, empty)
+			}
+			viewer.do(http.MethodGet, "/api/stats"+query+"&year=0", nil, http.StatusBadRequest)
+		})
+	}
 }
 
 func TestAPI_DirectionalSimilarRoutes(t *testing.T) {
