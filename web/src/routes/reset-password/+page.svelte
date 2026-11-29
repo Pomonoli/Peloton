@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { sportHref } from '#lib/sport.js';
 	import BrandMark from '#lib/components/BrandMark.svelte';
 	import { APP_NAME } from '$app/env/public';
 	import { page } from '$app/state';
@@ -36,9 +37,9 @@
 			const body = await res.json().catch(() => ({}));
 			if (body.logged_in) {
 				await refreshAll();
-				await goto('/');
+				await goto(sportHref('/'));
 			} else {
-				await goto('/login?reset=1');
+				await goto(sportHref('/login?reset=1'));
 			}
 		} catch (err) {
 			error = (err as Error).message;
@@ -63,8 +64,9 @@
 		<div class="rounded-lg border border-red-700/50 bg-red-950/30 px-4 py-3 text-sm text-red-300">
 			This reset link is missing its code. Request a new one.
 		</div>
-		<a href="/forgot-password" class="text-center text-xs text-zinc-500 hover:text-accent-300"
-			>Request a reset link</a
+		<a
+			href={sportHref('/forgot-password')}
+			class="text-center text-xs text-zinc-500 hover:text-accent-300">Request a reset link</a
 		>
 	{:else}
 		<form onsubmit={submit} class="surface space-y-3 p-4 sm:p-5">

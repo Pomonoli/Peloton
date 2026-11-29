@@ -8,13 +8,27 @@ import { chromium } from 'playwright-core';
 const origin = 'http://peloton-run.test';
 const build = fileURLToPath(new URL('../build/', import.meta.url));
 const browser = await chromium.launch({
-	executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+	executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
+	args: ['--enable-unsafe-swiftshader']
 });
 const user = {
 	id: 'alex',
 	username: 'alex',
 	displayName: 'Alex',
 	emailVerified: true
+};
+const nick = {
+	id: 'nick',
+	username: 'nick',
+	display_name: 'Nick',
+	activity_count: 1,
+	cycling_distance_m: 5000
+};
+const emptyMap = { type: 'FeatureCollection', features: [] };
+const basemap = {
+	version: 8,
+	sources: { fixture: { type: 'geojson', data: emptyMap } },
+	layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#343434' } }]
 };
 
 try {
@@ -24,39 +38,61 @@ try {
 		{ width: 1440, height: 900 }
 	]) {
 		for (const colorScheme of ['light', 'dark']) {
-			const context = await browser.newContext({ viewport: { width, height }, colorScheme });
+			const context = await browser.newContext({
+				viewport: { width, height },
+				colorScheme,
+				hasTouch: width < 768
+			});
 			try {
-				await verifySports(context, colorScheme);
+				await verifySports(context, colorScheme, width);
+			} catch (error) {
+				throw new Error(`Sport navigation at ${width}px in ${colorScheme} mode`, { cause: error });
 			} finally {
 				await context.close();
 			}
 		}
 	}
 	console.log('Peloton sport switching passed at all 6 viewport and theme combinations.');
+	console.log('Member navigation passed in both sports on mobile and desktop.');
 } finally {
 	await browser.close();
 }
 
-async function verifySports(context, colorScheme) {
+function workoutFor(running, viewingNick) {
+	return {
+		id: (viewingNick ? 'nick-' : '') + (running ? 'forest-run' : 'canal-ride'),
+		title: (viewingNick ? 'Nick’s ' : '') + (running ? 'Forest run' : 'Canal ride'),
+		type: running ? 'run' : 'ride',
+		start_time: '2026-11-20T10:00:00Z',
+		distance_m: running ? 5000 : 40000,
+		moving_duration_s: running ? 1620 : 4000,
+		elapsed_duration_s: running ? 1700 : 4100,
+		avg_speed_mps: running ? 5000 / 1620 : 10,
+		elevation_gain_m: 75
+	};
+}
+
+async function verifySports(context, colorScheme, width) {
 	const page = await context.newPage();
+	page.setDefaultTimeout(10000);
+	const errors = [];
+	page.on('pageerror', (error) => errors.push(error.message));
 	let releaseCycling;
 	const pendingCycling = new Promise((resolve) => (releaseCycling = resolve));
 	let slowNextCycling = false;
+	let holdMember;
+	let signedIn = true;
 	await page.route('**/*', async (route) => {
 		const url = new URL(route.request().url());
+		if (url.hostname === 'tiles.openfreemap.org') return route.fulfill({ json: basemap });
 		if (url.origin !== origin) return route.abort();
 		const path = url.pathname;
-		const running =
-			(url.searchParams.get('sport') ?? route.request().headers()['x-peloton-sport']) === 'run';
-		const workout = {
-			id: running ? 'forest-run' : 'canal-ride',
-			title: running ? 'Forest run' : 'Canal ride',
-			type: running ? 'run' : 'ride',
-			start_time: '2026-11-20T10:00:00Z',
-			distance_m: running ? 5000 : 40000,
-			moving_duration_s: running ? 1620 : 4000,
-			elapsed_duration_s: running ? 1700 : 4100,
-			avg_speed_mps: running ? 5000 / 1620 : 10,
+		const running = requestSport(route.request()) === 'run';
+		const workout = workoutFor(running, url.searchParams.get('member') === 'nick');
+		const totals = {
+			count: 1,
+			distance_m: workout.distance_m,
+			moving_s: workout.moving_duration_s,
 			elevation_gain_m: 75
 		};
 		if (path === '/api/overview') {
@@ -64,12 +100,6 @@ async function verifySports(context, colorScheme) {
 				slowNextCycling = false;
 				await pendingCycling;
 			}
-			const totals = {
-				count: 1,
-				distance_m: workout.distance_m,
-				moving_s: workout.moving_duration_s,
-				elevation_gain_m: 75
-			};
 			return route.fulfill({
 				json: {
 					totals,
@@ -82,25 +112,101 @@ async function verifySports(context, colorScheme) {
 			});
 		}
 		if (path === '/cairn.v1.AuthService/GetCurrentUser') {
-			return route.fulfill({ json: { user, permissions: [] } });
+			return signedIn
+				? route.fulfill({ json: { user, permissions: [] } })
+				: route.fulfill({ status: 401, json: { code: 'unauthenticated' } });
 		}
 		if (path === '/cairn.v1.ActivityService/GetActivity') {
-			const run = route.request().postDataJSON().id === 'forest-run';
+			const { id } = route.request().postDataJSON();
+			const member = id.startsWith('nick-');
+			const run = id.endsWith('forest-run');
+			const activity = workoutFor(run, member);
 			return route.fulfill({
 				json: {
 					activity: {
-						id: run ? 'forest-run' : 'canal-ride',
-						title: run ? 'Forest run' : 'Canal ride',
+						id: activity.id,
+						title: activity.title,
 						type: run ? 'ACTIVITY_TYPE_RUN' : 'ACTIVITY_TYPE_RIDE',
-						userId: user.id,
+						userId: member ? nick.id : user.id,
 						startTime: workout.start_time,
-						elapsedDuration: '1700s',
-						movingDuration: '1620s',
-						summary: { distanceM: 5000, avgSpeedMps: 5000 / 1620 }
+						elapsedDuration: activity.elapsed_duration_s + 's',
+						movingDuration: activity.moving_duration_s + 's',
+						summary: { distanceM: activity.distance_m, avgSpeedMps: activity.avg_speed_mps }
 					}
 				}
 			});
 		}
+		if (path === '/api/members/nick' && holdMember) {
+			const pending = holdMember;
+			await pending.release;
+			await route.fulfill({ json: nick }).catch(() => {});
+			pending.complete();
+			return;
+		}
+		const segment = {
+			id: 'nick-segment',
+			name: running ? 'Park running segment' : 'Canal cycling segment',
+			activity_type: workout.type,
+			distance_m: 1000
+		};
+		const fixtures = {
+			'/api/members/nick': nick,
+			'/api/riders': {
+				members: [
+					{ ...nick, id: user.id, username: user.username, display_name: user.displayName },
+					{ ...nick, latest_ride: workoutFor(running, true) }
+				]
+			},
+			'/api/activities/feed': {
+				total: 1,
+				matched: 1,
+				activities: [workout],
+				facets: { types: [], disciplines: [], years: [] }
+			},
+			'/api/stats': { totals, records: {}, by_year: [], by_discipline: [], sport_totals: [] },
+			'/api/stats/speed-distance': [],
+			'/api/records': {
+				records: [
+					{
+						activity_type: workout.type,
+						metric: 'speed',
+						window_kind: 'duration',
+						window_value: 60,
+						achieved_value: workout.avg_speed_mps,
+						activity_id: workout.id,
+						timestamp: workout.start_time
+					}
+				]
+			},
+			'/api/segments/catalog': { segments: [segment] },
+			'/api/segments/nick-segment': { segment, efforts: [] },
+			'/api/segments/nick-segment/leaderboard': { entries: [] },
+			'/api/head-to-head': { first: { ...user, display_name: 'Alex' }, opponent: nick },
+			'/api/routes': { routes: [], total: 0 },
+			'/api/athlete/metrics': { specs: [], entries: [] },
+			'/cairn.v1.AuthService/GetLoginMethods': { passwordEnabled: true },
+			'/cairn.v1.GearService/ListGear': {
+				gear: [
+					{
+						id: workout.type + '-gear',
+						kind: running ? 'GEAR_KIND_SHOE' : 'GEAR_KIND_BIKE',
+						name: running ? 'Trail shoes' : 'Touring bike'
+					}
+				]
+			}
+		};
+		if (path.startsWith('/api/activities/heatmap')) {
+			return route.fulfill({
+				json: {
+					geojson: emptyMap,
+					matched: 0,
+					with_track: 0,
+					legend: [],
+					facets: { types: [], disciplines: [], years: [] }
+				}
+			});
+		}
+		if (path in fixtures) return route.fulfill({ json: fixtures[path] });
 		if (path.startsWith('/api/') || path.startsWith('/cairn.v1.')) {
 			return route.fulfill({ json: {} });
 		}
@@ -137,10 +243,231 @@ async function verifySports(context, colorScheme) {
 	await page.getByText('5:24 /km', { exact: true }).first().waitFor();
 	await seeLayout(page, 'run');
 
+	if (width !== 834) {
+		await verifyMemberProfile(page, 'run', width, (pending) => (holdMember = pending));
+		await verifyLoginReturn(page, (value) => (signedIn = value));
+	}
 	await switchFromMenu(page, 'Peloton Cycling');
 	await page.getByText('Canal ride', { exact: true }).waitFor();
 	assert.equal(new URL(page.url()).searchParams.has('sport'), false);
 	await seeLayout(page, 'ride');
+	if (width !== 834) {
+		await page.goBack();
+		await page.waitForURL((url) => url.searchParams.get('sport') === 'run');
+		await seeLayout(page, 'run');
+		await page.goForward();
+		await page.getByText('Canal ride', { exact: true }).waitFor();
+		await seeLayout(page, 'ride');
+		await verifyMemberProfile(page, 'ride', width, (pending) => (holdMember = pending));
+	}
+	assert.deepEqual(errors, []);
+}
+
+function requestSport(request) {
+	return new URL(request.url()).searchParams.get('sport') ?? request.headers()['x-peloton-sport'];
+}
+
+async function scopedRequest(page, sport, path, action, member) {
+	const [response] = await Promise.all([
+		page.waitForResponse(
+			(response) => {
+				const url = new URL(response.url());
+				return (
+					url.pathname === path &&
+					(member === undefined || url.searchParams.get('member') === member)
+				);
+			},
+			{ timeout: 15000 }
+		),
+		action()
+	]);
+	assert.equal(requestSport(response.request()), sport, path);
+}
+
+async function verifyMemberProfile(page, sport, width, holdMember) {
+	const mobile = width < 768;
+	const running = sport === 'run';
+	const workout = workoutFor(running, true);
+	const otherWorkout = workoutFor(!running, true);
+	const memberIndicator = page.getByText('Viewing Nick', { exact: true }).filter({ visible: true });
+	const primary = page.locator(mobile ? '.mobile-tabbar' : '.app-sidebar');
+
+	async function navigate(path, section, member = 'nick') {
+		const link = page
+			.locator(
+				`:is(.app-sidebar, .mobile-tabbar, .mobile-subnav) :is(a[href="${path}"], a[href^="${path}?"]):visible`
+			)
+			.first();
+		if (mobile && !(await link.count())) {
+			await primary.getByRole('link', { name: section, exact: true }).click();
+			await page.locator('.mobile-subnav').waitFor();
+		}
+		await link.click();
+		await page.waitForURL((url) => {
+			const viewed = url.searchParams.get(path === '/head-to-head' ? 'viewing' : 'member');
+			return url.pathname === path && (member === null || viewed === member);
+		});
+		await seeLayout(page, sport);
+	}
+
+	await navigate('/riders', 'Social', null);
+	const nickProfile = page.getByRole('link', { name: /^Nick\b/ }).first();
+	await nickProfile.waitFor();
+	const profileURL = new URL(await nickProfile.getAttribute('href'), origin);
+	assert.equal(profileURL.pathname, '/u/nick');
+	assert.equal(profileURL.searchParams.get('sport'), running ? 'run' : null);
+	await scopedRequest(page, sport, '/api/overview', () => nickProfile.click(), 'nick');
+	await page.waitForURL((url) => url.pathname === '/' && url.searchParams.get('member') === 'nick');
+	await memberIndicator.waitFor();
+	await page.getByText(workout.title, { exact: true }).first().waitFor();
+	await seeLayout(page, sport);
+
+	await scopedRequest(page, sport, '/api/activities/feed', () => navigate('/activities'), 'nick');
+	await page
+		.locator('main')
+		.getByRole('link', { name: new RegExp(workout.title) })
+		.first()
+		.click();
+	await page.getByRole('heading', { name: workout.title }).waitFor();
+	await page
+		.getByText(running ? '5:24 /km' : '36.00 km/h', { exact: true })
+		.first()
+		.waitFor();
+	await memberIndicator.waitFor();
+	await seeLayout(page, sport);
+
+	await scopedRequest(page, sport, '/api/stats', () => navigate('/stats', 'Insights'), 'nick');
+	await page.locator('main').getByRole('heading', { name: 'Stats', exact: true }).waitFor();
+	await scopedRequest(page, sport, '/api/records', () => navigate('/records', 'Insights'), 'nick');
+	const record = page
+		.locator('main')
+		.getByText(running ? '5:24 /km' : '36 km/h', { exact: true })
+		.first();
+	await record.waitFor();
+	await page.reload();
+	await record.waitFor();
+	await memberIndicator.waitFor();
+	await seeLayout(page, sport);
+	await page.goBack();
+	await page.waitForURL(
+		(url) => url.pathname === '/stats' && url.searchParams.get('member') === 'nick'
+	);
+	await seeLayout(page, sport);
+	await page.goForward();
+	await record.waitFor();
+	await memberIndicator.waitFor();
+	await seeLayout(page, sport);
+
+	await scopedRequest(page, sport, '/api/head-to-head', () => navigate('/head-to-head', 'Social'));
+	await memberIndicator.waitFor();
+	await scopedRequest(
+		page,
+		sport,
+		'/api/activities/heatmap/performance',
+		() => navigate('/heatmap', 'Explore'),
+		'nick'
+	);
+	await scopedRequest(page, sport, '/api/activities/heatmap/territory', () =>
+		page
+			.locator('select')
+			.filter({ has: page.locator('option[value="density"]') })
+			.selectOption('territory')
+	);
+	await scopedRequest(
+		page,
+		sport,
+		'/api/segments/catalog',
+		() => navigate('/segments', 'Explore'),
+		'nick'
+	);
+	const segment = running ? 'Park running segment' : 'Canal cycling segment';
+	await scopedRequest(page, sport, '/api/segments/nick-segment/leaderboard', () =>
+		page.locator('main').getByRole('link', { name: segment, exact: true }).first().click()
+	);
+	await page.getByRole('heading', { name: segment }).waitFor();
+	await page.getByRole('tab', { name: 'Leaderboard', exact: true }).click();
+	await seeLayout(page, sport);
+	await scopedRequest(page, sport, '/api/routes', () =>
+		navigate('/explore/routes', 'Explore', null)
+	);
+
+	for (const [label, path] of [
+		['Gear', '/gear'],
+		['My body', '/health'],
+		['Settings', '/settings']
+	]) {
+		await page.getByRole('button', { name: 'Profile menu', exact: true }).click();
+		const link = page
+			.getByRole('link', { name: label, exact: true })
+			.filter({ visible: true })
+			.last();
+		if (path === '/gear')
+			await scopedRequest(page, sport, '/cairn.v1.GearService/ListGear', () => link.click());
+		else await link.click();
+		await page.waitForURL((url) => url.pathname === path);
+		await seeLayout(page, sport);
+		if (path === '/gear')
+			await page
+				.locator('main')
+				.getByText(running ? 'Trail shoes' : 'Touring bike', { exact: true })
+				.filter({ visible: true })
+				.waitFor();
+	}
+
+	// This legacy redirect intentionally removes the member, preserving sport.
+	await page.goto(origin + '/athlete?member=nick' + (running ? '&sport=run' : ''));
+	await page.waitForURL((url) => url.pathname === '/health' && !url.searchParams.has('member'));
+	await seeLayout(page, sport);
+	await navigate('/riders', 'Social', null);
+	await scopedRequest(page, sport, '/api/overview', () => nickProfile.click(), 'nick');
+	await memberIndicator.waitFor();
+	await page.getByRole('button', { name: 'Return to my data' }).click();
+	await page.getByText(workoutFor(running, false).title, { exact: true }).first().waitFor();
+	await seeLayout(page, sport);
+	assert.equal(await memberIndicator.count(), 0);
+
+	await navigate('/riders', 'Social', null);
+	let release;
+	let complete;
+	const resolved = new Promise((resolve) => (complete = resolve));
+	holdMember({ release: new Promise((resolve) => (release = resolve)), complete });
+	try {
+		const pending = page.waitForRequest(
+			(request) => new URL(request.url()).pathname === '/api/members/nick'
+		);
+		await nickProfile.click();
+		assert.equal(requestSport(await pending), sport);
+		await scopedRequest(
+			page,
+			sport,
+			'/api/activities/feed',
+			() => navigate('/activities', '', null),
+			null
+		);
+	} finally {
+		holdMember(undefined);
+		release();
+	}
+	await resolved;
+	await page.locator('main').getByText(workoutFor(running, false).title, { exact: true }).waitFor();
+	assert.equal(await memberIndicator.count(), 0);
+	assert.equal(await page.getByText(otherWorkout.title, { exact: true }).count(), 0);
+}
+
+async function verifyLoginReturn(page, setSignedIn) {
+	setSignedIn(false);
+	const next = '/stats?member=nick&sport=run';
+	await page.goto(origin + next);
+	await page.waitForURL(
+		(url) => url.pathname === '/login' && url.searchParams.get('next') === next
+	);
+	await page.getByRole('button', { name: 'Sign in', exact: true }).waitFor();
+	await seeLayout(page, 'run');
+	setSignedIn(true);
+	await page.reload();
+	await page.waitForURL(origin + next);
+	await page.getByText('Viewing Nick', { exact: true }).filter({ visible: true }).waitFor();
+	await seeLayout(page, 'run');
 }
 
 async function switchFromMenu(page, name) {
@@ -151,12 +478,10 @@ async function switchFromMenu(page, name) {
 async function seeLayout(page, sport) {
 	await page.locator(`html[data-sport="${sport}"]`).waitFor();
 	assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-	if (sport === 'run') {
-		assert.match(
-			await page
-				.locator('html')
-				.evaluate((el) => getComputedStyle(el).getPropertyValue('--accent-primary').trim()),
-			/^(#10b981|#087456)$/i
-		);
-	}
+	assert.match(
+		await page
+			.locator('html')
+			.evaluate((el) => getComputedStyle(el).getPropertyValue('--accent-primary').trim()),
+		sport === 'run' ? /^(#10b981|#087456)$/i : /^(#2459ed|#7394ff)$/i
+	);
 }

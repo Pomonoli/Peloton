@@ -1,3 +1,5 @@
+import { explicitSport, sportHref } from '#lib/sport.js';
+
 export function signInURL(url: Pick<URL, 'pathname' | 'search'>): string {
 	return '/login?next=' + encodeURIComponent(url.pathname + url.search);
 }
@@ -10,5 +12,5 @@ export function postSignInPath(search: URLSearchParams): string {
 	for (const ch of path) {
 		if (ch === '\\' || ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127) return '/';
 	}
-	return path;
+	return sportHref(path, explicitSport({ searchParams: search }) ?? 'ride');
 }

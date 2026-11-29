@@ -6,9 +6,12 @@ import {
 	saveSportFilters,
 	rememberSport,
 	rememberSportPage,
+	redirectPath,
 	restoreSport,
 	scopeSportFetch,
 	sportHref,
+	sportOf,
+	sportPageFetch,
 	switchSportURL
 } from './sport.js';
 
@@ -34,12 +37,43 @@ test('uses the initial URL and preserves filters and hashes when composing links
 	at('/?sport=run');
 	expect(activeSport()).toBe('run');
 	expect(sportHref('/activities?sort=date#today')).toBe('/activities?sort=date&sport=run#today');
-	expect(sportHref('/activities?sport=run', 'ride')).toBe('/activities');
-	for (const path of ['#today', '/login', '//external.test/a', 'https://external.test/']) {
+	expect(sportHref('/activities?sport=run', 'ride')).toBe('/activities?sport=run');
+	expect(sportHref('/activities?sport=ride', 'run')).toBe('/activities?sport=ride');
+	expect(sportHref('/feed')).toBe('/feed?sport=run');
+	for (const path of ['#today', '/auth/status', '//external.test/a', 'https://external.test/']) {
 		expect(sportHref(path)).toBe(path);
 	}
 	expect(sportHref('/')).toBe('/?sport=run');
 	expect(sportHref('/settings')).toBe('/settings?sport=run');
+});
+
+test('redirects to a member without dropping the requested sport, filters or fragment', () => {
+	at('/');
+	const requested = new URL('/u/nick?member=previous&sport=run#recent', origin);
+	expect(redirectPath(requested, '/', { member: 'nick' })).toBe('/?member=nick&sport=run#recent');
+	expect(redirectPath(requested, '/health', { member: null })).toBe('/health?sport=run#recent');
+});
+
+test('keeps Cycling on reload and back navigation even if the launch preference is Run', () => {
+	at('/');
+	rememberSport('run');
+	for (const type of ['reload', 'back_forward']) {
+		Object.assign(window, { performance: { getEntriesByType: () => [{ type }] } });
+		restoreSport();
+	}
+	expect(history.replaceState).not.toHaveBeenCalled();
+});
+
+test('restores the initiating tab sport after a provider connection', () => {
+	const url = at('/connections?connected=strava');
+	rememberSportPage(new URL('/connections?sport=run', origin));
+	vi.stubGlobal('localStorage', { getItem: () => 'ride' });
+	restoreSport();
+	expect(history.replaceState).toHaveBeenCalledWith(
+		null,
+		'',
+		url.pathname + '?connected=strava&sport=run'
+	);
 });
 
 test('remembers separate destinations and restores the installed launch preference', () => {
@@ -87,6 +121,24 @@ test('scopes only same-origin sport requests and preserves headers and overrides
 	expect(fetch.mock.lastCall?.[1]).toBeUndefined();
 	await scoped('/auth/status');
 	expect(fetch.mock.lastCall?.[1]).toBeUndefined();
+});
+
+test('preloads and redirects fetch for the destination sport before the address changes', async () => {
+	at('/riders');
+	const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response('[]'));
+	const scoped = scopeSportFetch(fetch, origin);
+	const target = sportPageFetch(scoped, new URL('/gear?sport=run', origin));
+	await target('/cairn.v1.GearService/ListGear');
+	expect((fetch.mock.lastCall?.[1]?.headers as Headers).get('X-Peloton-Sport')).toBe('run');
+	await target('/api/overview?sport=ride');
+	expect((fetch.mock.lastCall?.[1]?.headers as Headers).has('X-Peloton-Sport')).toBe(false);
+});
+
+test('uses the next destination for the sport on a sign-in retry', () => {
+	expect(
+		sportOf(new URL('/login?error=invalid_credentials&next=%2Fstats%3Fsport%3Drun', origin))
+	).toBe('run');
+	expect(sportOf(new URL('/login?next=%2F%2Fother.test%2F%3Fsport%3Drun', origin))).toBe('ride');
 });
 
 test('formats pace in min/km and carries the seconds rollover', () => {

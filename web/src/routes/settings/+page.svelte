@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { sportHref } from '#lib/sport.js';
 	import { onMount, untrack } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { m } from '#lib/paraglide/messages.js';
@@ -191,7 +192,7 @@
 			</section>
 
 			<a
-				href="/connections"
+				href={sportHref('/connections')}
 				class="block surface p-3 sm:p-5 text-sm font-medium text-accent-300 hover:border-accent-400"
 				>{m.nav_connections()}</a
 			>

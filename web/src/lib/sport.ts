@@ -2,11 +2,27 @@ export type Sport = 'ride' | 'run';
 
 const preference = 'peloton.sport';
 const sharedPaths = /^\/(?:admin|connections|health|settings)(?:\/|$)/;
+const authPaths = /^\/(?:forgot-password|login|reset-password|signup)$/;
 const appPaths =
-	/^\/(?:activities|analysis|best-efforts|explore|gear|head-to-head|heatmap|records|review|riders|routes|segment|segments|shared|stats|u)(?:\/|$)/;
+	/^\/(?:a|activities|analysis|athlete|best-efforts|clubs|explore|feed|friends|gear|head-to-head|heatmap|notifications|records|review|riders|routes|segment|segments|shared|stats|u)(?:\/|$)/;
 
-export function sportOf(url: { searchParams: Pick<URLSearchParams, 'get'> }): Sport {
-	return url.searchParams.get('sport') === 'run' ? 'run' : 'ride';
+type SportURL = { pathname?: string; searchParams: Pick<URLSearchParams, 'get'> };
+
+export function explicitSport(url: SportURL): Sport | undefined {
+	let value = url.searchParams.get('sport');
+	// Password and identity-provider retries may carry only the original next URL.
+	const next =
+		url.pathname === '/login' && (url.searchParams.get('next') ?? url.searchParams.get('redirect'));
+	if (value === null && next && URL.canParse(next, 'https://peloton.invalid')) {
+		const destination = new URL(next, 'https://peloton.invalid');
+		if (destination.origin === 'https://peloton.invalid')
+			value = destination.searchParams.get('sport');
+	}
+	if (value === 'ride' || value === 'run') return value;
+}
+
+export function sportOf(url: SportURL): Sport {
+	return explicitSport(url) ?? 'ride';
 }
 
 export function activeSport(): Sport {
@@ -16,29 +32,58 @@ export function activeSport(): Sport {
 export function sportHref(path: string, sport: Sport = activeSport()): string {
 	if (!path.startsWith('/') || path.startsWith('//')) return path;
 	const url = new URL(path, 'https://peloton.invalid');
-	if (url.pathname !== '/' && !appPaths.test(url.pathname) && !sharedPaths.test(url.pathname))
-		return path;
-	if (sport === 'run') url.searchParams.set('sport', 'run');
-	else if (url.searchParams.has('sport')) url.searchParams.delete('sport');
-	else return path;
+	if (!isSportPage(url.pathname) || explicitSport(url) || sport === 'ride') return path;
+	url.searchParams.set('sport', sport);
+	return localPath(url);
+}
+
+export function localPath(url: Pick<URL, 'pathname' | 'search' | 'hash'>): string {
 	return url.pathname + url.search + url.hash;
+}
+
+function isSportPage(pathname: string) {
+	return (
+		pathname === '/' ||
+		appPaths.test(pathname) ||
+		sharedPaths.test(pathname) ||
+		authPaths.test(pathname)
+	);
+}
+
+// Preserve the requested sport and filters when a legacy or guarded page redirects.
+export function redirectPath(
+	request: URL,
+	pathname: string,
+	params: Record<string, string | null> = {}
+): string {
+	const url = new URL(request.href);
+	url.pathname = pathname;
+	for (const [key, value] of Object.entries(params)) {
+		if (value === null) url.searchParams.delete(key);
+		else url.searchParams.set(key, value);
+	}
+	return localPath(url);
 }
 
 export function restoreSport() {
 	const url = new URL(window.location.href);
-	if (url.searchParams.has('sport')) {
-		rememberSport(sportOf(url));
-		return;
-	}
-	if (url.pathname !== '/') return;
+	if (explicitSport(url)) return;
+	// A legacy Cycling history entry or reload already has its context. Apply
+	// the launch preference only to a fresh navigation to the app's start URL.
+	const navigation = window.performance?.getEntriesByType('navigation')[0] as
+		PerformanceNavigationTiming | undefined;
+	const freshLaunch = url.pathname === '/' && (!navigation || navigation.type === 'navigate');
+	const accountReturn =
+		url.pathname === '/login' ||
+		(url.pathname === '/connections' &&
+			(url.searchParams.has('connected') || url.searchParams.has('error')));
 	try {
-		if (localStorage.getItem(preference) === 'run') {
-			history.replaceState(
-				history.state,
-				'',
-				sportHref(url.pathname + url.search + url.hash, 'run')
-			);
-		}
+		const stored = accountReturn
+			? sessionStorage.getItem(preference)
+			: freshLaunch
+				? localStorage.getItem(preference)
+				: null;
+		if (stored === 'run') history.replaceState(history.state, '', sportHref(localPath(url), 'run'));
 	} catch {
 		// Storage can be disabled. Explicit sport links still work.
 	}
@@ -53,9 +98,14 @@ export function rememberSport(sport: Sport) {
 }
 
 export function rememberSportPage(url: URL) {
-	if (url.pathname !== '/' && !appPaths.test(url.pathname)) return;
+	if (!isSportPage(url.pathname) || authPaths.test(url.pathname)) return;
+	const sport = sportOf(url);
+	rememberSport(sport);
 	try {
-		sessionStorage.setItem(`${preference}.${sportOf(url)}`, url.pathname + url.search + url.hash);
+		sessionStorage.setItem(preference, sport);
+		if (url.pathname === '/' || appPaths.test(url.pathname)) {
+			sessionStorage.setItem(`${preference}.${sport}`, localPath(url));
+		}
 	} catch {
 		// Use the home page when the tab's session storage is unavailable.
 	}
@@ -89,7 +139,11 @@ export function saveSportFilters(key: string, value: unknown): void {
 	}
 }
 
-export function scopeSportFetch(base: typeof fetch, origin: string): typeof fetch {
+export function scopeSportFetch(
+	base: typeof fetch,
+	origin: string,
+	targetSport?: Sport
+): typeof fetch {
 	return (input, init) => {
 		const href = typeof input === 'string' ? input : 'href' in input ? input.href : input.url;
 		const url = new URL(href, origin);
@@ -101,9 +155,17 @@ export function scopeSportFetch(base: typeof fetch, origin: string): typeof fetc
 		const headers = new Headers(
 			init?.headers ?? (input instanceof Request ? input.headers : undefined)
 		);
-		if (!url.searchParams.has('sport')) headers.set('X-Peloton-Sport', activeSport());
+		if (!url.searchParams.has('sport') && (targetSport || !headers.has('X-Peloton-Sport'))) {
+			headers.set('X-Peloton-Sport', targetSport ?? activeSport());
+		}
 		return base(input, { ...init, headers });
 	};
+}
+
+// Load can run before the browser commits the destination, for example when
+// preloading a link or following a redirect. Scope to the load event's URL.
+export function sportPageFetch(base: typeof fetch, url: URL): typeof fetch {
+	return scopeSportFetch(base, url.origin, sportOf(url));
 }
 
 export function formatPace(speedMps: number | null | undefined): string {

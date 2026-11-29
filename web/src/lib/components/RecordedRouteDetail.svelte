@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { activeSport } from '#lib/sport.js';
+	import { activeSport, sportHref } from '#lib/sport.js';
 	import { onDestroy } from 'svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { formatDate, formatSpeedKmh, intlLocale } from '#lib/format.js';
@@ -7,6 +7,7 @@
 	import {
 		previewPoints,
 		recordedRoutePath,
+		recordedRouteDownloadPath,
 		recordedRoutePlannerPath,
 		riderName,
 		routeData,
@@ -117,7 +118,7 @@
 				>{m.routes_open_planner()}</a
 			>
 			<a
-				href={recordedRoutePath(route.id) + '/gpx'}
+				href={recordedRouteDownloadPath(route.id)}
 				download
 				class="grid min-h-11 place-items-center rounded-lg border border-accent-500 px-2 font-semibold text-accent-300 hover:bg-accent-500/10"
 				>{m.routes_export_gpx()}</a
@@ -201,7 +202,7 @@
 			{#each activities as activity (activity.id)}
 				<li>
 					<a
-						href={'/activities/' + encodeURIComponent(activity.id)}
+						href={sportHref('/activities/' + encodeURIComponent(activity.id))}
 						class="grid min-h-12 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-1.5 text-xs hover:text-accent-300"
 					>
 						<span class="min-w-0">

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { sportHref } from '#lib/sport.js';
 	import { APP_NAME } from '$app/env/public';
 	import { goto, refreshAll } from '$app/navigation';
 	import { m } from '#lib/paraglide/messages.js';
@@ -278,7 +279,7 @@
 			if (!res.ok) throw new Error();
 			const body = await res.json();
 			if (body.soft_deleted) {
-				await goto('/activities');
+				await goto(sportHref('/activities'));
 				return;
 			}
 			actionMsg = {

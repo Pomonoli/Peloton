@@ -5,6 +5,8 @@
 	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { APP_NAME } from '$app/env/public';
 	import {
+		explicitSport,
+		localPath,
 		rememberSport,
 		rememberSportPage,
 		sportHref,
@@ -33,7 +35,8 @@
 
 	beforeNavigate(({ to, from, type, cancel }) => {
 		if (!to || !from || !to.route.id || to.url.origin !== from.url.origin) return;
-		if (to.url.searchParams.has('sport') && sportOf(to.url) !== sportOf(from.url)) {
+		const targetSport = explicitSport(to.url);
+		if (targetSport && targetSport !== sportOf(from.url)) {
 			if (type !== 'popstate') {
 				cancel();
 				window.location.assign(to.url.href);
@@ -41,7 +44,7 @@
 			return;
 		}
 		if (type !== 'link' && type !== 'goto') return;
-		const target = to.url.pathname + to.url.search + to.url.hash;
+		const target = localPath(to.url);
 		const scoped = sportHref(target, sportOf(from.url));
 		if (scoped !== target) {
 			cancel();
@@ -67,8 +70,9 @@
 
 	const viewedMember = $derived.by<MemberView | null>(() => {
 		if (page.data.viewedMember) return page.data.viewedMember;
-		if (!page.url.searchParams.has('member')) return null;
-		return typeof page.data.member === 'object' ? page.data.member : null;
+		if (page.url.searchParams.has('member') && typeof page.data.member === 'object')
+			return page.data.member ?? page.data.activityOwner ?? null;
+		return page.data.activityOwner ?? null;
 	});
 	const member = $derived(
 		['/riders', '/head-to-head'].includes(page.url.pathname)
@@ -222,13 +226,6 @@
 	});
 
 	function subsectionURL(href: string) {
-		if (href === '/head-to-head' && viewedMember) {
-			const query = new URLSearchParams({
-				viewing: viewedMember.username,
-				second: viewedMember.username
-			});
-			return sportHref(href + '?' + query, sport);
-		}
 		if (
 			![
 				'/',
@@ -243,7 +240,7 @@
 			].includes(href)
 		)
 			return sportHref(href, sport);
-		return memberURL(href, viewedMember);
+		return memberURL(href, viewedMember, sport);
 	}
 
 	const initials = $derived(
@@ -458,12 +455,12 @@
 					{@render brand()}
 					<span class="text-xs text-zinc-500 max-md:hidden">{m.app_subtitle()}</span>
 					<a
-						href="/routes/waasland"
+						href={sportHref(planner, sport)}
 						class="ml-auto inline-flex min-h-11 items-center rounded-md px-1 text-xs font-semibold text-accent-300 hover:underline sm:text-sm"
-						>{m.nav_waas_planner()}</a
+						>{running ? m.nav_route_planner() : m.nav_waas_planner()}</a
 					>
 					{#if !isActive('/login')}
-						<a href="/login" class="action action-primary">{m.menu_signin()}</a>
+						<a href={sportHref('/login', sport)} class="action action-primary">{m.menu_signin()}</a>
 					{/if}
 				</div>
 			</header>
@@ -502,7 +499,9 @@
 				</p>
 			{/if}
 			{#key member?.id}
-				{@render children()}
+				{#key sport}
+					{@render children()}
+				{/key}
 			{/key}
 		</main>
 	</div>

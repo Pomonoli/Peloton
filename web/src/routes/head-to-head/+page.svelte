@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { sportHref } from '#lib/sport.js';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -161,7 +162,7 @@
 			const value = page.url.searchParams.get(key);
 			if (value) query.set(key, value);
 		}
-		void goto(query.size ? `/head-to-head?${query}` : '/head-to-head', { reset: false });
+		void goto(sportHref(query.size ? `/head-to-head?${query}` : '/head-to-head'), { reset: false });
 	}
 </script>
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { activeSport, loadSportFilters, saveSportFilters } from '#lib/sport.js';
+	import { activeSport, loadSportFilters, saveSportFilters, sportHref } from '#lib/sport.js';
 	const running = activeSport() === 'run';
 	import Icon from '#lib/components/Icon.svelte';
 	import FilterSheet from '#lib/components/FilterSheet.svelte';
@@ -228,7 +228,7 @@
 		</div>
 		{#if !data.member}
 			<a
-				href="/review"
+				href={sportHref('/review')}
 				class="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-accent-300 hover:underline"
 			>
 				{m.activity_review_queue()}
@@ -246,7 +246,7 @@
 		{#snippet toolbar()}
 			{#if !data.member}
 				<div class="flex flex-wrap items-center gap-2">
-					<a href="/activities/new" class="action">
+					<a href={sportHref('/activities/new')} class="action">
 						{m.activity_new()}
 					</a>
 					<button

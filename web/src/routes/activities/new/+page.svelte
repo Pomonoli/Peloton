@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { activeSport } from '#lib/sport.js';
+	import { activeSport, sportHref } from '#lib/sport.js';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { clients } from '#lib/connect.js';
@@ -82,7 +82,7 @@
 			});
 			if (!res.ok) throw new Error((await res.text()).trim() || `HTTP ${res.status}`);
 			const out = await res.json();
-			goto(`/activities/${out.activity_id}`);
+			goto(sportHref(`/activities/${out.activity_id}`));
 		} catch (e) {
 			errMsg = (e as Error).message;
 			saving = false;
@@ -91,7 +91,9 @@
 </script>
 
 <div class="mx-auto max-w-2xl px-4 py-6">
-	<a href="/activities" class="text-sm text-zinc-400 hover:text-zinc-200">← Activities</a>
+	<a href={sportHref('/activities')} class="text-sm text-zinc-400 hover:text-zinc-200"
+		>← Activities</a
+	>
 	<h1 class="mt-2 flex items-center gap-2 page-title">
 		<SportIcon {type} size={24} /> New activity
 	</h1>
@@ -282,7 +284,7 @@
 				{saving ? 'Creating…' : 'Create activity'}
 			</button>
 			<a
-				href="/activities"
+				href={sportHref('/activities')}
 				class="rounded border border-zinc-700 px-4 py-2 text-sm hover:bg-zinc-800">Cancel</a
 			>
 		</div>

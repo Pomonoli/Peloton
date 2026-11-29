@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { sportHref } from '#lib/sport.js';
 	import BrandMark from '#lib/components/BrandMark.svelte';
 	import { APP_NAME } from '$app/env/public';
 	import { page } from '$app/state';
@@ -188,8 +189,9 @@
 					{setPasswordError}
 				</div>
 			{/if}
-			<a href="/login" class="block text-center text-xs text-zinc-500 hover:text-accent-300"
-				>Start over</a
+			<a
+				href={sportHref('/login')}
+				class="block text-center text-xs text-zinc-500 hover:text-accent-300">Start over</a
 			>
 		</form>
 	{:else if challenge}
@@ -215,8 +217,9 @@
 					{challengeError}
 				</div>
 			{/if}
-			<a href="/login" class="block text-center text-xs text-zinc-500 hover:text-accent-300"
-				>Start over</a
+			<a
+				href={sportHref('/login')}
+				class="block text-center text-xs text-zinc-500 hover:text-accent-300">Start over</a
 			>
 		</section>
 	{:else}
@@ -321,8 +324,9 @@
 					</label>
 					<button type="submit" class="action action-primary w-full"> Sign in </button>
 					<div class="text-center">
-						<a href="/forgot-password" class="text-xs text-zinc-500 hover:text-accent-300"
-							>Forgot password?</a
+						<a
+							href={sportHref('/forgot-password')}
+							class="text-xs text-zinc-500 hover:text-accent-300">Forgot password?</a
 						>
 					</div>
 				</form>
@@ -342,8 +346,9 @@
 	{/if}
 
 	<p class="text-center text-xs text-zinc-500">
-		Have an invite code? <a href="/signup" class="text-accent-400 hover:text-accent-300"
-			>Create an account</a
+		Have an invite code? <a
+			href={sportHref('/signup')}
+			class="text-accent-400 hover:text-accent-300">Create an account</a
 		>
 	</p>
 </div>

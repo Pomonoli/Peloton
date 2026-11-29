@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { sportHref } from '#lib/sport.js';
 	import { intlLocale } from '#lib/format.js';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -94,7 +95,7 @@
 
 		try {
 			if (mask.length === 0) {
-				await goto(`/activities/${init.id}`);
+				await goto(sportHref(`/activities/${init.id}`));
 				return;
 			}
 			await clients.activity.updateActivity({
@@ -112,7 +113,7 @@
 				elevationGainM: elevationGain,
 				movingDurationS
 			});
-			await goto(`/activities/${init.id}`, { refreshAll: true });
+			await goto(sportHref(`/activities/${init.id}`), { refreshAll: true });
 		} catch (e) {
 			errMsg = (e as Error).message;
 		} finally {
@@ -180,7 +181,7 @@
 				body: JSON.stringify({ donor_id: donorId, groups })
 			});
 			if (!res.ok) throw new Error((await res.text()).trim() || `HTTP ${res.status}`);
-			goto(`/activities/${init.id}`);
+			goto(sportHref(`/activities/${init.id}`));
 		} catch (e) {
 			sourceMsg = (e as Error).message;
 			sourcing = false;
@@ -357,7 +358,7 @@
 				{saving ? 'Saving…' : 'Save'}
 			</button>
 			<a
-				href={`/activities/${init.id}`}
+				href={sportHref(`/activities/${init.id}`)}
 				class="rounded border border-zinc-700 px-4 py-2 text-sm hover:bg-zinc-800">Cancel</a
 			>
 		</div>

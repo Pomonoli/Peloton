@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { sportHref } from '#lib/sport.js';
 	import BrandMark from '#lib/components/BrandMark.svelte';
 	import { APP_NAME } from '$app/env/public';
 	import { page } from '$app/state';
@@ -32,7 +33,7 @@
 			});
 			if (!res.ok) throw new Error((await res.text()).trim() || 'Sign-up failed.');
 			await refreshAll();
-			await goto('/');
+			await goto(sportHref('/'));
 		} catch (err) {
 			error = (err as Error).message;
 		} finally {
@@ -91,8 +92,9 @@
 	</form>
 
 	<p class="text-center text-xs text-zinc-500">
-		Already have an account? <a href="/login" class="text-accent-400 hover:text-accent-300"
-			>Sign in</a
+		Already have an account? <a
+			href={sportHref('/login')}
+			class="text-accent-400 hover:text-accent-300">Sign in</a
 		>
 	</p>
 </div>

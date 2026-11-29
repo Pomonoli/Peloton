@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { sportHref } from '#lib/sport.js';
 	import { onMount, onDestroy } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { m } from '#lib/paraglide/messages.js';
@@ -711,7 +712,7 @@
 													<span class="text-zinc-200">— {ev.count} queued</span>
 												{:else if ev.activity_id}
 													<a
-														href={`/activities/${ev.activity_id}`}
+														href={sportHref(`/activities/${ev.activity_id}`)}
 														class="text-accent-400 hover:text-accent-300 hover:underline"
 													>
 														{ev.detail || 'View activity'}

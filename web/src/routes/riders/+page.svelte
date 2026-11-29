@@ -239,7 +239,7 @@
 {#snippet recentRide(member: Member)}
 	{#if member.latest_ride}
 		<a
-			href={`/activities/${member.latest_ride.id}`}
+			href={memberURL(`/activities/${member.latest_ride.id}`, member)}
 			class="block truncate text-xs text-accent-300 hover:underline md:table-name"
 			title={member.latest_ride.title}
 		>

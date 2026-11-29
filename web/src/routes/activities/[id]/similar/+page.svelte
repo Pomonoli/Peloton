@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { sportHref } from '#lib/sport.js';
 	import HistoryBars from '#lib/components/HistoryBars.svelte';
 	import { prefs } from '#lib/prefs.svelte.js';
 	import {
@@ -193,7 +194,10 @@
 						{#each [...payload.activities].reverse() as r (r.id)}
 							<tr class={r.is_current ? 'bg-accent-500/5' : ''}>
 								<td class="px-3 py-2">
-									<a href={`/activities/${r.id}`} class="text-accent-400 hover:text-accent-300">
+									<a
+										href={sportHref(`/activities/${r.id}`)}
+										class="text-accent-400 hover:text-accent-300"
+									>
 										{formatDateOnly(r.start_time)}
 									</a>
 									{#if r.is_current}<span class="ml-1 text-[10px] text-accent-300">(this)</span

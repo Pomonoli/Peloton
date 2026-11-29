@@ -1,5 +1,5 @@
 import { m } from '#lib/paraglide/messages.js';
-import { sportHref, sportOf } from '#lib/sport.js';
+import { redirectPath, sportOf, sportPageFetch } from '#lib/sport.js';
 import { signInURL } from '#lib/auth-navigation.js';
 import { error, redirect } from '@sveltejs/kit';
 import { connectClients, isUnauthenticated, Code, ConnectError } from '#lib/connect.js';
@@ -21,12 +21,13 @@ import { alignTrackSensors, streamToView, type ActivityStreamView } from '#lib/r
 export type { ActivityStreamView } from '#lib/ride-stream.js';
 import type { LayoutLoad } from './$types';
 
-export const load: LayoutLoad = async ({ fetch, url, params, parent }) => {
+export const load: LayoutLoad = async ({ fetch: loadFetch, url, params, parent }) => {
 	const { user } = await parent();
 	if (!user) {
 		redirect(302, signInURL(url));
 	}
 
+	const fetch = sportPageFetch(loadFetch, url);
 	const clients = connectClients(fetch, url.origin);
 
 	let activity: Activity | undefined;
@@ -51,8 +52,7 @@ export const load: LayoutLoad = async ({ fetch, url, params, parent }) => {
 	const a = activity;
 	const sport = a.type === ActivityType.RUN ? 'run' : a.type === ActivityType.RIDE ? 'ride' : null;
 	if (sport && sport !== sportOf(url)) {
-		const target = sportHref(url.pathname + url.search + url.hash, sport);
-		redirect(307, target);
+		redirect(307, redirectPath(url, url.pathname, { sport }));
 	}
 	const isOwner = a.userId === user.id;
 	const memberKey = url.searchParams.get('member')?.trim();
@@ -78,7 +78,7 @@ export const load: LayoutLoad = async ({ fetch, url, params, parent }) => {
 					)
 					.catch(() => [] as GearView[])
 			: [],
-		isOwner ? null : findMember(fetch, a.userId)
+		isOwner ? null : findMember(loadFetch, a.userId, url)
 	]);
 
 	const selectedMember =
@@ -86,7 +86,7 @@ export const load: LayoutLoad = async ({ fetch, url, params, parent }) => {
 			? null
 			: memberKey === activityOwner?.username || memberKey === activityOwner?.id
 				? activityOwner
-				: await findMember(fetch, memberKey);
+				: await findMember(loadFetch, memberKey, url);
 
 	// Per-channel merged stream (best field from best source) — only worth
 	// fetching when the activity has more than one source. Used by the charts;

@@ -5,13 +5,14 @@ import { connectClients, isUnauthenticated, Code, ConnectError } from '#lib/conn
 import { ActivityType, Discipline, GearSetBy } from '#lib/proto/cairn/v1/activity_pb.js';
 import { enumName, protoDurationToSeconds } from '#lib/proto-helpers.js';
 import { gearToView } from '#lib/gear.js';
+import { redirectPath, sportPageFetch } from '#lib/sport.js';
 import type { PageLoad } from './$types';
 
 // Loads the full activity (including tags) for the edit form, independent
 // of the [id] layout's view projection which omits those.
 export const load: PageLoad = async ({ fetch, url, params, parent }) => {
-	if (!(await parent()).isOwner) redirect(302, `/activities/${params.id}`);
-	const clients = connectClients(fetch, url.origin);
+	if (!(await parent()).isOwner) redirect(302, redirectPath(url, `/activities/${params.id}`));
+	const clients = connectClients(sportPageFetch(fetch, url), url.origin);
 	try {
 		const [res, gearRes] = await Promise.all([
 			clients.activity.getActivity({ id: params.id }),

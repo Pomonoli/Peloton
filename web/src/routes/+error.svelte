@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { sportHref } from '#lib/sport.js';
 	import { page } from '$app/state';
 	import { APP_NAME } from '$app/env/public';
 	import { m } from '#lib/paraglide/messages.js';
@@ -48,6 +49,6 @@
 				{m.page_reload()}
 			</button>
 		{/if}
-		<a href="/" class="action">{m.app_nav_return_home()}</a>
+		<a href={sportHref('/')} class="action">{m.app_nav_return_home()}</a>
 	</div>
 </section>

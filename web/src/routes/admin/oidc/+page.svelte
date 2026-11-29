@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { sportHref } from '#lib/sport.js';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -7,7 +8,7 @@
 <section class="space-y-6">
 	<header class="flex flex-wrap items-baseline justify-between gap-2">
 		<div>
-			<a href="/admin" class="text-xs text-accent-400 hover:text-accent-300">← back</a>
+			<a href={sportHref('/admin')} class="text-xs text-accent-400 hover:text-accent-300">← back</a>
 			<h1 class="mt-2 page-title">Identity Providers</h1>
 			<p class="mt-1 text-sm text-zinc-400">
 				OIDC providers are configured entirely through <code class="text-zinc-300"

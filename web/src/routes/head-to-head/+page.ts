@@ -7,7 +7,7 @@ export const load: PageLoad = async ({ fetch, parent, url }) => {
 	const { user } = await parent();
 	if (!user) redirect(302, signInURL(url));
 	const viewing = url.searchParams.get('viewing');
-	const viewed = viewing ? await findMember(fetch, viewing) : null;
+	const viewed = viewing ? await findMember(fetch, viewing, url) : null;
 	return {
 		user,
 		first: url.searchParams.get('first') ?? '',

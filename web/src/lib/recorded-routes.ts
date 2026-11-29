@@ -2,6 +2,7 @@ import { intlLocale } from '#lib/format.js';
 import { m } from '#lib/paraglide/messages.js';
 import type { RidePoint } from '#lib/ride-track.js';
 import type { MemberView } from '#lib/member.js';
+import { activeSport, sportHref } from '#lib/sport.js';
 
 export type RouteKind = 'loop' | 'out_and_back' | 'point_to_point';
 
@@ -51,7 +52,11 @@ export function recordedRoutePath(id: string) {
 }
 
 export function recordedRoutePlannerPath(id: string) {
-	return '/routes/waasland/recorded/' + encodeURIComponent(id);
+	return sportHref('/routes/waasland/recorded/' + encodeURIComponent(id));
+}
+
+export function recordedRouteDownloadPath(id: string) {
+	return recordedRoutePath(id) + '/gpx' + (activeSport() === 'run' ? '?sport=run' : '');
 }
 
 export async function routeData<T>(url: string, signal: AbortSignal): Promise<T> {

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { activeSport } from '#lib/sport.js';
+	import { activeSport, sportHref } from '#lib/sport.js';
 	const running = activeSport() === 'run';
 	import { onMount } from 'svelte';
 	import { APP_NAME } from '$app/env/public';
@@ -101,7 +101,7 @@
 	<section class="surface mx-auto max-w-xl space-y-4 p-6 sm:p-10">
 		<h1 class="page-title">{APP_NAME}</h1>
 		<p class="text-sm text-quiet">{m.overview_public_summary()}</p>
-		<a href="/login" class="action action-primary">{m.menu_signin()}</a>
+		<a href={sportHref('/login')} class="action action-primary">{m.menu_signin()}</a>
 	</section>
 {:else}
 	<div class="home">

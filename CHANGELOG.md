@@ -13,6 +13,10 @@ inherited Cairn release history.
 - Running pace, elapsed-time distance efforts, measured power, sport-specific heart-rate settings, training load, local segments, heatmaps, Territory, Favorite Routes and Head-to-Head.
 - Backend sport scoping for app queries, derived data and map caches. Running shoes and bicycles receive distance from their own sport.
 
+### Fixed
+
+- Keep the selected sport when opening another member's profile, following internal redirects, or returning from sign-in.
+
 ## [1.0.0]
 
 The first stable release of Peloton is an invite-only, self-hosted cycling

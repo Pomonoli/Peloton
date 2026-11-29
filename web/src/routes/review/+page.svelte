@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { sportHref } from '#lib/sport.js';
 	import { APP_NAME } from '$app/env/public';
 	import { onMount } from 'svelte';
 	import SportIcon from '#lib/components/SportIcon.svelte';
@@ -73,7 +74,7 @@
 
 <div class="mx-auto max-w-3xl">
 	<a
-		href="/activities"
+		href={sportHref('/activities')}
 		class="inline-flex min-h-11 items-center text-sm text-accent-300 hover:underline"
 	>
 		← {m.nav_activities()}
@@ -103,7 +104,7 @@
 					<SportIcon type={it.type} size={18} />
 					<div class="min-w-0 flex-1">
 						<a
-							href={`/activities/${it.id}`}
+							href={sportHref(`/activities/${it.id}`)}
 							class="font-medium wrap-anywhere text-zinc-200 hover:text-accent-300"
 						>
 							{it.title || 'Untitled activity'}
@@ -112,7 +113,7 @@
 						{#if it.kind === 'duplicate'}
 							<div class="text-xs text-zinc-500">
 								{m.review_dup_hint()}
-								<a href={`/activities/${it.duplicate_of}`} class="hover:text-accent-300"
+								<a href={sportHref(`/activities/${it.duplicate_of}`)} class="hover:text-accent-300"
 									>{m.review_dup_other()}</a
 								>
 							</div>
@@ -141,7 +142,7 @@
 					{:else}
 						<span class="rounded bg-amber-500/15 px-1.5 py-0.5 text-xs text-amber-300">medium</span>
 						<a
-							href={`/activities/${it.id}/manage`}
+							href={sportHref(`/activities/${it.id}/manage`)}
 							class="rounded border border-zinc-700 px-2 py-1 text-xs text-zinc-300 hover:border-accent-500"
 						>
 							Inspect

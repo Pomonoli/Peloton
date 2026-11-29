@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { sportHref } from '#lib/sport.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { refreshAll } from '$app/navigation';
 	import { formatDate } from '#lib/format.js';
@@ -42,8 +43,8 @@
 			<p class="mt-1 text-sm text-zinc-400">{m.admin_intro()}</p>
 		</div>
 		<div class="flex flex-wrap gap-2">
-			<a href="/admin/moderation" class="action"> Moderation → </a>
-			<a href="/admin/oidc" class="action"> Identity Providers → </a>
+			<a href={sportHref('/admin/moderation')} class="action"> Moderation → </a>
+			<a href={sportHref('/admin/oidc')} class="action"> Identity Providers → </a>
 		</div>
 	</header>
 

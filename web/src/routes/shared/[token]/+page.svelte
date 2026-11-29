@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { APP_NAME } from '$app/env/public';
-	import { sportHref, sportOf } from '#lib/sport.js';
+	import { redirectPath, sportHref, sportOf } from '#lib/sport.js';
 	import { page } from '$app/state';
 	import { signInURL } from '#lib/auth-navigation.js';
 	import SportIcon from '#lib/components/SportIcon.svelte';
@@ -59,7 +59,7 @@
 			const kind = body.activity?.type;
 			if ((kind === 'ride' || kind === 'run') && kind !== sportOf(page.url)) {
 				const url = new URL(window.location.href);
-				window.location.replace(sportHref(url.pathname + url.search + url.hash, kind));
+				window.location.replace(redirectPath(url, url.pathname, { sport: kind }));
 				return;
 			}
 			activity = body.activity;
@@ -101,7 +101,7 @@
 					{m.menu_signin()}
 				</a>
 			{:else}
-				<a href="/" class="action">{m.app_nav_return_home()}</a>
+				<a href={sportHref('/')} class="action">{m.app_nav_return_home()}</a>
 			{/if}
 		</section>
 	{:else if activity}
@@ -170,7 +170,7 @@
 		</div>
 
 		<p class="mt-6 text-center text-xs text-zinc-500">
-			Powered by <a href="/" class="hover:underline">{APP_NAME}</a>
+			Powered by <a href={sportHref('/')} class="hover:underline">{APP_NAME}</a>
 		</p>
 	{:else}
 		<p role="status" class="surface state-panel">{m.ride_loading()}</p>

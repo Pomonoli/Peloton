@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { activeSport } from '#lib/sport.js';
+	import { activeSport, sportHref } from '#lib/sport.js';
 	const running = activeSport() === 'run';
 	import MetricReadout from '#lib/components/MetricReadout.svelte';
 	import Icon from '#lib/components/Icon.svelte';
@@ -268,7 +268,7 @@
 			if (!res.ok) throw new Error((await res.text()).trim() || res.statusText);
 			const body = await res.json();
 			if (body.soft_deleted) {
-				await goto('/activities');
+				await goto(sportHref('/activities'));
 				return;
 			}
 			await refreshAll();
@@ -499,9 +499,14 @@
 				</h2>
 				<div class="flex items-center gap-4 text-sm text-accent-300">
 					{#if a.type === 'ride' && track.length > 1}
-						<a href={`/activities/${a.id}/replay`} class="hover:underline">{m.ride_replay()}</a>
+						<a
+							href={memberURL(`/activities/${a.id}/replay`, data.activityOwner)}
+							class="hover:underline">{m.ride_replay()}</a
+						>
 					{/if}
-					<a href={`/activities/${a.id}/map`} class="hover:underline">{m.ride_full_screen()} ↗</a>
+					<a href={memberURL(`/activities/${a.id}/map`, data.activityOwner)} class="hover:underline"
+						>{m.ride_full_screen()} ↗</a
+					>
 				</div>
 			</div>
 			{#key a.id}
@@ -584,7 +589,7 @@
 					{m.detail_section_streams()}
 				</h2>
 				<a
-					href={`/activities/${a.id}/streams`}
+					href={memberURL(`/activities/${a.id}/streams`, data.activityOwner)}
 					class="text-xs text-accent-400 hover:text-accent-300"
 				>
 					Full screen ↗
@@ -636,7 +641,7 @@
 					or sensor charts to show.
 				</span>
 				<a
-					href={`/activities/${a.id}/manage`}
+					href={sportHref(`/activities/${a.id}/manage`)}
 					class="rounded border border-zinc-700 px-3 py-1 text-xs text-zinc-300 hover:border-accent-500 hover:text-accent-300"
 				>
 					Re-fetch from provider

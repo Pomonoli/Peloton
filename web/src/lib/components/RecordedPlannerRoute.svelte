@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { m } from '#lib/paraglide/messages.js';
+	import { sportHref } from '#lib/sport.js';
 	import { downloadGPX } from '#lib/waas/download.js';
 	import { recordedElevation } from '#lib/waas/metrics.js';
 	import {
@@ -13,6 +14,7 @@
 	} from '#lib/waas/recorded.js';
 	import {
 		recordedRoutePath,
+		recordedRouteDownloadPath,
 		routeData,
 		routeDistance,
 		routeKind,
@@ -109,7 +111,7 @@
 			<Icon name="download" size={17} />{m.routes_recorded_download()}
 		</button>
 	{:else}
-		<a href={recordedRoutePath(id) + '/gpx'} download class="action action-primary {extra}">
+		<a href={recordedRouteDownloadPath(id)} download class="action action-primary {extra}">
 			<Icon name="download" size={17} />{m.routes_export_gpx()}
 		</a>
 	{/if}
@@ -126,7 +128,7 @@
 			</div>
 			<div class="flex flex-wrap items-center gap-x-3 gap-y-2">
 				<a
-					href={newPlan}
+					href={sportHref(newPlan)}
 					class="inline-flex min-h-8 items-center gap-1 text-xs font-semibold text-accent-300 hover:underline"
 				>
 					<Icon name="plus" size={15} />{m.planner_new()}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { sportHref } from '#lib/sport.js';
 	import BrandMark from '#lib/components/BrandMark.svelte';
 	import { APP_NAME } from '$app/env/public';
 	let email = $state('');
@@ -46,7 +47,7 @@
 		>
 			{message}
 		</div>
-		<a href="/login" class="text-center text-xs text-zinc-500 hover:text-accent-300"
+		<a href={sportHref('/login')} class="text-center text-xs text-zinc-500 hover:text-accent-300"
 			>Back to sign in</a
 		>
 	{:else}
@@ -65,7 +66,9 @@
 				{busy ? 'Sending…' : 'Send reset link'}
 			</button>
 			<div class="text-center">
-				<a href="/login" class="text-xs text-zinc-500 hover:text-accent-300">Back to sign in</a>
+				<a href={sportHref('/login')} class="text-xs text-zinc-500 hover:text-accent-300"
+					>Back to sign in</a
+				>
 			</div>
 		</form>
 	{/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { sportHref } from '#lib/sport.js';
 	import MetricReadout from '#lib/components/MetricReadout.svelte';
 	import { formatDateOnly } from '#lib/format.js';
 	import { memberURL } from '#lib/member.js';
@@ -56,7 +57,7 @@
 									><a
 										class="table-name text-accent-400 hover:underline"
 										title={row.result.display_name}
-										href={`/u/${encodeURIComponent(row.result.username)}`}
+										href={sportHref(`/u/${encodeURIComponent(row.result.username)}`)}
 										>{row.result.display_name}</a
 									></td
 								>
@@ -66,7 +67,7 @@
 								<td class="px-3 py-3"
 									><a
 										class="text-accent-400 hover:underline"
-										href={`/activities/${row.result.activity_id}`}
+										href={sportHref(`/activities/${row.result.activity_id}`)}
 										>{formatDateOnly(row.result.timestamp)}</a
 									></td
 								>

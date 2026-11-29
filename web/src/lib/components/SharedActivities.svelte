@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { sportHref } from '#lib/sport.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
@@ -90,7 +91,7 @@
 	<div class="grid min-w-0 gap-1 sm:grid-cols-2">
 		{#each items as a (a.id)}
 			<a
-				href={`/activities/${a.id}?member=${encodeURIComponent(a.rider)}`}
+				href={sportHref(`/activities/${a.id}?member=${encodeURIComponent(a.rider)}`)}
 				class="min-w-0 break-words text-sm font-medium text-accent-300 hover:underline"
 			>
 				{a.title || m.comparison_unnamed_ride()}

@@ -1,4 +1,6 @@
 import { loadMemberPage } from '#lib/member.js';
+import { signInURL } from '#lib/auth-navigation.js';
+import { sportPageFetch } from '#lib/sport.js';
 import { redirect } from '@sveltejs/kit';
 import { connectClients, isUnauthenticated } from '#lib/connect.js';
 import { ActivityType } from '#lib/proto/cairn/v1/activity_pb.js';
@@ -11,7 +13,7 @@ export type GearDefaultView = { activityType: string; gearId: string };
 export const load: PageLoad = async (event) => {
 	const { fetch, url } = event;
 	const { member } = await loadMemberPage(event);
-	const clients = connectClients(fetch, url.origin);
+	const clients = connectClients(sportPageFetch(fetch, url), url.origin);
 	try {
 		const [gear, pending, defaults] = await Promise.all([
 			clients.gear.listGear({
@@ -31,7 +33,7 @@ export const load: PageLoad = async (event) => {
 			})) as GearDefaultView[]
 		};
 	} catch (err) {
-		if (isUnauthenticated(err)) redirect(302, '/login');
+		if (isUnauthenticated(err)) redirect(302, signInURL(url));
 		throw err;
 	}
 };

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { sportHref } from '#lib/sport.js';
 	import HistoryBars from '#lib/components/HistoryBars.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import MetricReadout from '#lib/components/MetricReadout.svelte';
@@ -95,7 +96,7 @@
 
 <section class="space-y-8">
 	<header>
-		<a href="/" class="text-xs text-accent-400 hover:text-accent-300">← Overview</a>
+		<a href={sportHref('/')} class="text-xs text-accent-400 hover:text-accent-300">← Overview</a>
 		<h1 class="mt-2 page-title">
 			Best effort · {recordLabel(bucket, false)}
 		</h1>
@@ -151,7 +152,7 @@
 								<td class="px-3 py-2 tabular-nums">{formatDateOnly(it.start_time)}</td>
 								<td class="name-cell px-3 py-2">
 									<a
-										href={`/activities/${it.activity_id}`}
+										href={sportHref(`/activities/${it.activity_id}`)}
 										class="table-name text-accent-400 hover:text-accent-300"
 										title={it.title}
 									>
