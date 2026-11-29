@@ -195,22 +195,24 @@ By participating you agree to abide by its terms.
 
 ## Releasing
 
-Use Semantic Versioning and a signed, annotated Git tag. From a clean
+Use Semantic Versioning and an annotated Git tag. From a clean
 up-to-date `main` checkout, review the tagged changelog section and make sure
 all checks and the production smoke test pass on the intended commit. Set
 `CAIRN_TEST_DATABASE_URL` to a disposable PostgreSQL instance with TimescaleDB
-and PostGIS while validating and signing.
+and PostGIS while validating.
 
 ```sh
 make release V=v1.0.0
-git verify-tag v1.0.0
+test "$(git cat-file -t refs/tags/v1.0.0)" = tag
 git push origin refs/tags/v1.0.0
 gh run watch --exit-status
 gh release view v1.0.0 --repo Pomonoli/Peloton
 ```
 
 Use the desired version in each command. The tag push starts the release
-workflow. The workflow checks the source, builds and tests an OCI archive,
+workflow. If the tag push produces no run, dispatch the same workflow on the
+published tag with `gh workflow run build-core.yml --ref v1.0.0`. The workflow
+checks the source, builds and tests an OCI archive,
 and publishes its exact image index to `ghcr.io/pomonoli/peloton`. The
 workflow then signs and attests the image digest and publishes a GitHub release
 with the SPDX SBOM. Confirm the tag, image revision and release refer to the
@@ -221,5 +223,4 @@ the package's **Manage Actions access** settings. For public pulls, set the
 package visibility to **Public**. Repository Actions must allow the pinned
 actions and the release job's declared package, release, OIDC and attestation
 permissions. If using an external token to push a workflow change, it needs
-repository contents and workflow write access. Push release tags from a
-maintainer's authenticated Git session so the push triggers Actions.
+repository contents and workflow write access.

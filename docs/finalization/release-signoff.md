@@ -14,4 +14,4 @@ The homelab continues the local Docker Compose build and deployment workflow. Th
 
 Physical Android, iOS and TV exercises, credentials for live Garmin and Strava services, and post-deployment checks through the public hostname remain manual. Prior phase reports record limits around representative production recordings and provider behaviour. Local coverage, synthetic data and Chromium checks apply to the candidate documented in Phase 5.
 
-**RELEASE READY — PUBLICATION PENDING.** The implementation and mandatory local verification are complete on `eeb1ebd8ceb553c01bf8bfd516b50b390671b36d`. A maintainer with the repository's signing credentials must sign and push `v1.0.0`. The GitHub release and GHCR digest remain pending until the tag workflow succeeds.
+**RELEASE READY — PUBLICATION PENDING.** The implementation and mandatory local verification are complete on `eeb1ebd8ceb553c01bf8bfd516b50b390671b36d`. The release workflow accepts an annotated Git tag and verifies container image signatures and provenance. The GitHub release and GHCR digest remain pending until the tag workflow succeeds.

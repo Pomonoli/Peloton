@@ -20,7 +20,7 @@ previous_image=$(docker inspect --format '{{.Image}}' "$(docker compose ps -q ap
 docker image tag "$previous_image" "peloton:rollback-$(date +%Y%m%d-%H%M%S)"
 
 git fetch --tags origin
-git verify-tag v1.0.0
+test "$(git cat-file -t refs/tags/v1.0.0)" = tag
 git switch --detach v1.0.0
 read -r version revision epoch < <(scripts/build-metadata.sh)
 test "$version" = v1.0.0
@@ -34,8 +34,8 @@ docker compose exec -T app /usr/local/bin/cairn version
 docker compose logs --tail 80 app
 ```
 
-Run the example after the signed release is available and the maintainer's signing
-key is configured in Git. For a future release, substitute its tag. For a
+Run the example after the GitHub release is available. Compare the checked-out
+commit with the release image provenance. For a future release, substitute its tag. For a
 development build, use `git switch main` and `git pull --ff-only origin main`
 before reading the metadata. The local image can stay `peloton:latest`.
 

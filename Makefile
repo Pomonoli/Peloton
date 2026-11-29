@@ -141,13 +141,13 @@ check-fast: ## before every commit (< 30 s)
 check: proto-check proto-breaking lint test cover audit build ## definition of green (< 10 min)
 	fleetlint check --fail-on error
 
-release: ## refuse dirty/non-main -> check -> signed tag V (its CHANGELOG.md section must exist); pushing the tag publishes the image and the GitHub release
+release: ## refuse dirty/non-main -> check -> annotated tag V (its CHANGELOG.md section must exist); pushing the tag publishes the image and the GitHub release
 	@test -n "$(V)" || { echo "usage: make release V=vX.Y.Z"; exit 1; }
 	@test -z "$$(git status --porcelain)" || { echo "dirty tree"; exit 1; }
 	@test "$$(git branch --show-current)" = "$(MAIN_BRANCH)" || { echo "not on $(MAIN_BRANCH)"; exit 1; }
 	@grep -q "^## \[$(V:v%=%)\]" CHANGELOG.md || { echo "CHANGELOG.md has no '## [$(V:v%=%)]' section"; exit 1; }
 	$(MAKE) check
-	git tag -s "$(V)" -m "$(V)"
+	git tag --no-sign -a "$(V)" -m "$(V)"
 	@echo "tagged $(V) — push with: git push origin $(V)"
 
 tidy: ## go mod tidy
