@@ -108,17 +108,17 @@ func (p *Processor) loadTrack(ctx context.Context, old port.RouteTrack, input po
 	if !input.Shared || input.Source == (domain.SourceID{}) {
 		return port.RouteTrack{Activity: old.Activity}, true, nil
 	}
-	if old.Source == input.Source && old.Revision == input.Revision {
+	if old.Source == input.Source && old.Revision == input.Revision && old.ActivityType == input.ActivityType {
 		return old, false, nil
 	}
 	stream, err := p.Streams.QueryStream(ctx, domain.StreamQuery{ActivitySourceID: input.Source})
 	if err != nil {
 		return port.RouteTrack{}, false, err
 	}
-	track, length := domain.NewRecordedTrack(stream.Samples)
-	current := port.RouteTrack{Activity: old.Activity, Source: input.Source, Revision: input.Revision, Track: track, LengthM: length}
+	track, length := domain.NewSportRecordedTrack(stream.Samples, input.ActivityType)
+	current := port.RouteTrack{ActivityType: input.ActivityType, Activity: old.Activity, Source: input.Source, Revision: input.Revision, Track: track, LengthM: length}
 	if length > 0 {
-		current.Kind = track.Kind(length, track.Coverage())
+		current.Kind = track.Kind(length, track.SportCoverage(input.ActivityType))
 	}
 	return current, true, nil
 }

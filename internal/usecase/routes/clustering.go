@@ -52,12 +52,15 @@ func (c *clustering) track(member port.RouteCandidate) domain.RouteCoverage {
 	if coverage, ok := c.coverage[member.Activity]; ok {
 		return coverage
 	}
-	coverage := member.Track.Coverage()
+	coverage := member.Track.SportCoverage(member.ActivityType)
 	c.coverage[member.Activity] = coverage
 	return coverage
 }
 
 func (c *clustering) score(a, b port.RouteCandidate) float64 {
+	if a.ActivityType != b.ActivityType {
+		return 0
+	}
 	if a.Activity == b.Activity {
 		return 1
 	}

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { activeSport } from '#lib/sport.js';
+	const running = activeSport() === 'run';
 	import { onMount } from 'svelte';
 	import { APP_NAME } from '$app/env/public';
 	import CyclingWeather from '#lib/components/CyclingWeather.svelte';
@@ -157,7 +159,7 @@
 									<span class="recent-icon"><SportIcon type={activity.type} size={19} /></span>
 									<div class="min-w-0">
 										<p class="truncate text-sm font-semibold group-hover:text-accent-300">
-											{activity.title || m.ride_activity()}
+											{activity.title || (running ? m.sport_run_activity() : m.ride_activity())}
 										</p>
 										<dl
 											class="mt-0.5 flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-quiet tabular-nums"

@@ -1,4 +1,5 @@
 import { m } from '#lib/paraglide/messages.js';
+import { sportHref, sportOf } from '#lib/sport.js';
 import { signInURL } from '#lib/auth-navigation.js';
 import { error, redirect } from '@sveltejs/kit';
 import { connectClients, isUnauthenticated, Code, ConnectError } from '#lib/connect.js';
@@ -48,6 +49,11 @@ export const load: LayoutLoad = async ({ fetch, url, params, parent }) => {
 
 	// Streams and best-efforts are independent — run them in parallel.
 	const a = activity;
+	const sport = a.type === ActivityType.RUN ? 'run' : a.type === ActivityType.RIDE ? 'ride' : null;
+	if (sport && sport !== sportOf(url)) {
+		const target = sportHref(url.pathname + url.search + url.hash, sport);
+		redirect(307, target);
+	}
 	const isOwner = a.userId === user.id;
 	const memberKey = url.searchParams.get('member')?.trim();
 	const [streamResult, bestEfforts, gear, activityOwner] = await Promise.all([
@@ -63,7 +69,13 @@ export const load: LayoutLoad = async ({ fetch, url, params, parent }) => {
 		isOwner
 			? clients.gear
 					.listGear({ includeRetired: false })
-					.then((res) => res.gear.map(gearToView))
+					.then((res) =>
+						res.gear
+							.map(gearToView)
+							.filter((item) =>
+								sport === 'run' ? item.kind !== 'bike' : sport !== 'ride' || item.kind !== 'shoe'
+							)
+					)
 					.catch(() => [] as GearView[])
 			: [],
 		isOwner ? null : findMember(fetch, a.userId)

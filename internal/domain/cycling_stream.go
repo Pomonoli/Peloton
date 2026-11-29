@@ -6,17 +6,17 @@ import (
 	"time"
 )
 
-// CyclingLeg describes the interval ending at the corresponding raw sample.
+// MotionLeg describes the interval ending at the corresponding raw sample.
 // A break has Valid=false. A stationary interval is valid with zero distance.
-type CyclingLeg struct {
+type MotionLeg struct {
 	Seconds, DistanceM       float64
 	Valid, HasMotion, HasGPS bool
 }
 
-// CyclingStream holds derived measurements aligned to the original samples.
+// MotionStream holds derived measurements aligned to the original samples.
 // Its first leg is always empty.
-type CyclingStream struct {
-	Legs      []CyclingLeg
+type MotionStream struct {
+	Legs      []MotionLeg
 	HasMotion bool
 }
 
@@ -26,7 +26,7 @@ const (
 	cyclingMaxGap      = 15
 )
 
-func cyclingPosition(s StreamSample) (GeoPoint, bool) {
+func recordingPosition(s StreamSample) (GeoPoint, bool) {
 	if s.Latitude == nil || s.Longitude == nil {
 		return GeoPoint{}, false
 	}
@@ -37,15 +37,15 @@ func cyclingPosition(s StreamSample) (GeoPoint, bool) {
 // ValidateCyclingStream produces a read-only view of a cycling recording.
 // Outdoor rides require a continuous GPS fix. Indoor rides can use their
 // odometer or trainer speed. Sensor-only rides still have a valid timeline.
-func ValidateCyclingStream(samples []StreamSample) CyclingStream {
+func ValidateCyclingStream(samples []StreamSample) MotionStream {
 	return validateCyclingStream(samples, cyclingGapLimit(samples))
 }
 
-func validateCyclingStream(samples []StreamSample, maxGap float64) CyclingStream {
-	out := CyclingStream{Legs: make([]CyclingLeg, len(samples))}
+func validateCyclingStream(samples []StreamSample, maxGap float64) MotionStream {
+	out := MotionStream{Legs: make([]MotionLeg, len(samples))}
 	withGPS := false
 	for _, s := range samples {
-		_, position := cyclingPosition(s)
+		_, position := recordingPosition(s)
 		withGPS = withGPS || s.Latitude != nil || s.Longitude != nil
 		out.HasMotion = out.HasMotion || position || s.DistanceM != nil || s.SpeedMps != nil
 	}
@@ -62,7 +62,7 @@ func validateCyclingStream(samples []StreamSample, maxGap float64) CyclingStream
 // CyclingActivityDistance uses validated movement unless a source total is
 // corroborated by sparse samples excluded from effort calculations. The
 // separate pass keeps the GPS, odometer, and recording-boundary checks.
-func CyclingActivityDistance(samples []StreamSample, motion CyclingStream, sourceTotal *float64) *float64 {
+func CyclingActivityDistance(samples []StreamSample, motion MotionStream, sourceTotal *float64) *float64 {
 	validTotal := sourceTotal != nil && *sourceTotal >= 0 && !math.IsInf(*sourceTotal, 0)
 	if !motion.HasMotionIntervals() {
 		if validTotal {
@@ -95,8 +95,8 @@ func CyclingActivityDistance(samples []StreamSample, motion CyclingStream, sourc
 
 // HasMotionIntervals distinguishes a measured stop from a recording with
 // no continuous position, distance or speed measurements.
-func (s CyclingStream) HasMotionIntervals() bool {
-	return slices.ContainsFunc(s.Legs, func(leg CyclingLeg) bool { return leg.Valid && leg.HasMotion })
+func (s MotionStream) HasMotionIntervals() bool {
+	return slices.ContainsFunc(s.Legs, func(leg MotionLeg) bool { return leg.Valid && leg.HasMotion })
 }
 
 // A gap of several missing fixes breaks a dense recording. Allow more time
@@ -122,27 +122,27 @@ func cyclingGapLimit(samples []StreamSample) float64 {
 	return cyclingMaxGap
 }
 
-func cyclingLeg(a, b StreamSample, maxGap float64, withGPS, withMotion bool) CyclingLeg {
+func cyclingLeg(a, b StreamSample, maxGap float64, withGPS, withMotion bool) MotionLeg {
 	dt := b.Timestamp.Sub(a.Timestamp).Seconds()
 	if !ContinuousRecordingLeg(a, b, maxGap) {
-		return CyclingLeg{}
+		return MotionLeg{}
 	}
 
-	leg := CyclingLeg{Seconds: dt, Valid: true}
+	leg := MotionLeg{Seconds: dt, Valid: true}
 	if !withMotion && !withGPS {
 		return leg
 	}
 	if !withGPS {
 		return cyclingMotionLeg(a, b, leg)
 	}
-	from, fromOK := cyclingPosition(a)
-	to, toOK := cyclingPosition(b)
+	from, fromOK := recordingPosition(a)
+	to, toOK := recordingPosition(b)
 	if !fromOK || !toOK {
-		return CyclingLeg{}
+		return MotionLeg{}
 	}
 	gps := HaversineMeters(from, to)
 	if !validCyclingSpeed(gps / dt) {
-		return CyclingLeg{}
+		return MotionLeg{}
 	}
 	leg.DistanceM, leg.HasGPS = gps, true
 	leg = cyclingMotionLeg(a, b, leg)
@@ -156,7 +156,7 @@ func cyclingLowSpeed(speed *float64) bool {
 	return speed != nil && *speed >= 0 && *speed < 0.8
 }
 
-func cyclingMotionLeg(a, b StreamSample, leg CyclingLeg) CyclingLeg {
+func cyclingMotionLeg(a, b StreamSample, leg MotionLeg) MotionLeg {
 	leg.HasMotion = true
 	if a.DistanceM != nil && b.DistanceM != nil {
 		return cyclingOdometerLeg(*a.DistanceM, *b.DistanceM, leg)
@@ -166,22 +166,22 @@ func cyclingMotionLeg(a, b StreamSample, leg CyclingLeg) CyclingLeg {
 	}
 	if a.SpeedMps == nil || b.SpeedMps == nil || !validCyclingSpeed(*a.SpeedMps) || !validCyclingSpeed(*b.SpeedMps) ||
 		!plausibleCyclingChange(*a.SpeedMps, *b.SpeedMps, leg.Seconds) {
-		return CyclingLeg{}
+		return MotionLeg{}
 	}
 	leg.DistanceM = (*a.SpeedMps + *b.SpeedMps) * leg.Seconds / 2
 	return leg
 }
 
-func cyclingOdometerLeg(before, after float64, leg CyclingLeg) CyclingLeg {
+func cyclingOdometerLeg(before, after float64, leg MotionLeg) MotionLeg {
 	delta := after - before
 	if !(before >= 0 && after >= 0) || !validCyclingSpeed(delta/leg.Seconds) {
-		return CyclingLeg{}
+		return MotionLeg{}
 	}
 	// A frozen odometer can fall back to position. An excessive increment
 	// against measured displacement is a discontinuity.
 	gps := leg.DistanceM
 	if leg.HasGPS && delta > gps*1.5+5 {
-		return CyclingLeg{}
+		return MotionLeg{}
 	}
 	if !leg.HasGPS || (delta >= gps*0.65 && delta <= gps*1.35) {
 		leg.DistanceM = delta
@@ -200,27 +200,27 @@ func plausibleCyclingChange(before, after, seconds float64) bool {
 	return change <= 4*seconds+3 && change >= -8*seconds-3
 }
 
-func (s CyclingStream) removeSpikes(samples []StreamSample, checkAcceleration bool) {
+func (s MotionStream) removeSpikes(samples []StreamSample, checkAcceleration bool) {
 	var rejectPrevious bool
 	for i := 2; i < len(s.Legs); i++ {
 		spikeBefore, rejectNext := cyclingSpike(s.Legs[i-1], s.Legs[i], samples[i-2], samples[i], checkAcceleration)
 		rejectPrevious = rejectPrevious || spikeBefore
 		if rejectPrevious {
-			s.Legs[i-1] = CyclingLeg{}
+			s.Legs[i-1] = MotionLeg{}
 		}
 		rejectPrevious = rejectNext
 	}
 	if rejectPrevious {
-		s.Legs[len(s.Legs)-1] = CyclingLeg{}
+		s.Legs[len(s.Legs)-1] = MotionLeg{}
 	}
 }
 
-func (s CyclingStream) removeDrift(samples []StreamSample) {
+func (s MotionStream) removeDrift(samples []StreamSample) {
 	for start := 0; start+1 < len(samples); {
-		anchor, _ := cyclingPosition(samples[start])
+		anchor, _ := recordingPosition(samples[start])
 		end, path, displacement := start, 0.0, 0.0
 		for end+1 < len(samples) && s.Legs[end+1].HasGPS {
-			point, _ := cyclingPosition(samples[end+1])
+			point, _ := recordingPosition(samples[end+1])
 			net := HaversineMeters(anchor, point)
 			if net > cyclingDriftRadius {
 				break
@@ -240,7 +240,7 @@ func (s CyclingStream) removeDrift(samples []StreamSample) {
 
 // Sections visits contiguous sample ranges [start,end) without crossing
 // a rejected interval. Isolated samples cannot contribute an effort.
-func (s CyclingStream) Sections(visit func(start, end int)) {
+func (s MotionStream) Sections(visit func(start, end int)) {
 	for start := 0; start < len(s.Legs); {
 		end := start + 1
 		for end < len(s.Legs) && s.Legs[end].Valid {
@@ -255,7 +255,7 @@ func (s CyclingStream) Sections(visit func(start, end int)) {
 
 // SpeedSummary returns distance-weighted movement as an average over moving
 // time and the fastest valid interval. A complete stop contributes zero.
-func (s CyclingStream) SpeedSummary() (distanceM, movingS, maxSpeed float64) {
+func (s MotionStream) SpeedSummary() (distanceM, movingS, maxSpeed float64) {
 	for _, leg := range s.Legs {
 		if leg.DistanceM > 0 {
 			distanceM += leg.DistanceM
@@ -266,7 +266,7 @@ func (s CyclingStream) SpeedSummary() (distanceM, movingS, maxSpeed float64) {
 	return distanceM, movingS, maxSpeed
 }
 
-func cyclingSpike(before, after CyclingLeg, start, end StreamSample, checkAcceleration bool) (rejectBefore, rejectAfter bool) {
+func cyclingSpike(before, after MotionLeg, start, end StreamSample, checkAcceleration bool) (rejectBefore, rejectAfter bool) {
 	if !before.Valid || !after.Valid || !before.HasMotion || !after.HasMotion {
 		return false, false
 	}
@@ -275,8 +275,8 @@ func cyclingSpike(before, after CyclingLeg, start, end StreamSample, checkAccele
 	// A short high-speed excursion that snaps back is a spike even if its
 	// two scalar speeds agree.
 	if before.HasGPS && after.HasGPS && seconds <= 5 && min(v0, v1) > 12 {
-		a, _ := cyclingPosition(start)
-		b, _ := cyclingPosition(end)
+		a, _ := recordingPosition(start)
+		b, _ := recordingPosition(end)
 		if HaversineMeters(a, b) < 0.35*(before.DistanceM+after.DistanceM) {
 			return true, true
 		}

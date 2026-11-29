@@ -39,29 +39,34 @@ type routePart struct {
 // RouteCoverage indexes short, length-weighted GPS intervals. The 3D grid
 // works across the antimeridian and stays in metres at any latitude.
 type RouteCoverage struct {
-	grid   map[routeCell][]routePart
-	length float64
-	size   int
+	grid       map[routeCell][]routePart
+	toleranceM float64
+	length     float64
+	size       int
 }
 
-func routeCellAt(at routeVector) routeCell {
-	return routeCell{int(math.Floor(at.x / routeToleranceM)), int(math.Floor(at.y / routeToleranceM)), int(math.Floor(at.z / routeToleranceM))}
+func routeCellAt(at routeVector, tolerance float64) routeCell {
+	return routeCell{int(math.Floor(at.x / tolerance)), int(math.Floor(at.y / tolerance)), int(math.Floor(at.z / tolerance))}
 }
 
 func NewRouteCoverage(samples []StreamSample, activityType ActivityType) RouteCoverage {
 	out := newRouteCoverage()
-	var cycling CyclingStream
-	if activityType == ActivityTypeRide {
-		cycling = ValidateCyclingStream(samples)
+	var motion MotionStream
+	scoped := activityType == ActivityTypeRide || activityType == ActivityTypeRun
+	if scoped {
+		motion = ValidateSportStream(samples, activityType)
+	}
+	if activityType == ActivityTypeRun {
+		out.toleranceM = 20
 	}
 	for i := 1; i < len(samples); i++ {
-		a, goodA := cyclingPosition(samples[i-1])
-		b, goodB := cyclingPosition(samples[i])
+		a, goodA := recordingPosition(samples[i-1])
+		b, goodB := recordingPosition(samples[i])
 		dt := samples[i].Timestamp.Sub(samples[i-1].Timestamp).Seconds()
 		if !goodA || !goodB || dt <= 0 || dt > 30 {
 			continue
 		}
-		if activityType == ActivityTypeRide && !(cycling.Legs[i].Valid && cycling.Legs[i].HasGPS && cycling.Legs[i].DistanceM > 0) {
+		if scoped && !(motion.Legs[i].Valid && motion.Legs[i].HasGPS && motion.Legs[i].DistanceM > 0) {
 			continue
 		}
 		start, end := routePosition(a), routePosition(b)
@@ -76,7 +81,7 @@ func NewRouteCoverage(samples []StreamSample, activityType ActivityType) RouteCo
 }
 
 func newRouteCoverage() RouteCoverage {
-	return RouteCoverage{grid: make(map[routeCell][]routePart)}
+	return RouteCoverage{grid: make(map[routeCell][]routePart), toleranceM: routeToleranceM}
 }
 
 func (r *RouteCoverage) add(start, vector routeVector, length float64) {
@@ -85,7 +90,7 @@ func (r *RouteCoverage) add(start, vector routeVector, length float64) {
 	for j := range n {
 		offset := vector.scale((float64(j) + .5) / float64(n))
 		at := routeVector{start.x + offset.x, start.y + offset.y, start.z + offset.z}
-		cell := routeCellAt(at)
+		cell := routeCellAt(at, r.toleranceM)
 		r.grid[cell] = append(r.grid[cell], routePart{at, direction, length / float64(n)})
 	}
 	r.length += length
@@ -140,7 +145,7 @@ func (r RouteCoverage) covers(cell routeCell, part routePart, direction float64)
 		key := routeCell{cell.x + offset.x, cell.y + offset.y, cell.z + offset.z}
 		for _, candidate := range r.grid[key] {
 			delta := candidate.at.sub(part.at)
-			if delta.dot(delta) <= routeToleranceM*routeToleranceM && candidate.direction.dot(part.direction)*direction >= .5 {
+			if delta.dot(delta) <= r.toleranceM*r.toleranceM && candidate.direction.dot(part.direction)*direction >= .5 {
 				return true
 			}
 		}

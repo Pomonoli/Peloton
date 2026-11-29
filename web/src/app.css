@@ -608,3 +608,37 @@
 		grid-area: 1 / 2 / span 3;
 	}
 }
+
+:root[data-sport='run'] {
+	--accent-primary: #087456;
+	--accent-hover: #075a45;
+	--accent-text: #086443;
+	--accent-text-strong: #07543d;
+	--accent-foreground: #fff;
+	--surface-active: light-dark(#e1f5ec, #133e34);
+	--surface-hover: light-dark(#eaf7f1, #19382f);
+	--rider-first: light-dark(#087456, #42d6a5);
+	--rider-first-wash: light-dark(#e2f5eb, #154435);
+	--plot-rider-1: #087456;
+}
+
+:root[data-sport='run'][data-theme='dark'] {
+	--accent-primary: #10b981;
+	--accent-hover: #34d399;
+	--accent-text: #6ee7b7;
+	--accent-text-strong: #a7f3d0;
+	--accent-foreground: #061e16;
+	--plot-rider-1: #42d6a5;
+}
+
+@media (width >= 48rem) {
+	#desktop-profile {
+		position: fixed;
+		inset: 3.625rem 1.5rem auto auto;
+		margin: 0;
+		width: 15rem;
+		max-height: calc(100dvh - 4.5rem);
+		overflow: auto;
+		color: var(--text-strong);
+	}
+}

@@ -843,7 +843,7 @@ func (r *SegmentRepo) UserSegmentStats(ctx context.Context, userID domain.UserID
 		   JOIN segments s ON s.id = e.segment_id
 		   JOIN activities a ON a.id = e.activity_id
 		   `+segmentCurrentWinnerSQL+`
-		  WHERE e.user_id = $1 AND a.deleted_at IS NULL AND `+catalogEffortSQL+communityReadSQL(ctx, "a."),
+		  WHERE e.user_id = $1 AND a.deleted_at IS NULL AND `+catalogEffortSQL+communityReadSQL(ctx, "a.")+sportReadSQL(ctx, "a.type"),
 		userID.UUID(),
 	).Scan(&st.Segments, &st.Efforts, &st.PRs, &st.CRs, &st.External, &st.Native)
 	if err != nil {

@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { activeSport } from '#lib/sport.js';
+	const running = activeSport() === 'run';
+	import RunningTrends from '#lib/components/RunningTrends.svelte';
 	import { page } from '$app/state';
 	import SpeedDistance from '#lib/components/SpeedDistance.svelte';
 	import { scatterQuery } from '#lib/speed-distance.js';
@@ -50,6 +53,7 @@
 		by_discipline: Facet[];
 		by_year: Year[];
 		records: { longest_distance: Record; longest_duration: Record };
+		running_periods?: import('#lib/components/RunningTrends.svelte').RunningPeriod[] | null;
 	};
 
 	let s = $state<Stats | null>(null);
@@ -59,7 +63,11 @@
 		{ key: 'count', label: m.nav_activities(), shortLabel: m.metric_activity_count_short() },
 		{ key: 'distance_m', label: m.col_distance() },
 		{ key: 'moving_s', label: m.col_moving(), shortLabel: m.detail_label_time() },
-		{ key: 'speed_kmh', label: m.col_average_speed(), shortLabel: m.metric_avg_speed_short() }
+		{
+			key: 'speed_kmh',
+			label: running ? m.sport_avg_pace() : m.col_average_speed(),
+			shortLabel: running ? m.sport_pace() : m.metric_avg_speed_short()
+		}
 	] satisfies { key: SportColumn; label: string; shortLabel?: string }[];
 	const initialSportOrder: SortCriterion<SportColumn>[] = [{ column: 'count', direction: 'desc' }];
 	let sportOrder = $state<SortCriterion<SportColumn>[]>(initialSportOrder);
@@ -168,7 +176,7 @@
 								<span class="truncate text-xs text-quiet" title={card.r.title}>
 									{card.r.title || humanize(card.r.discipline || card.r.type)}
 								</span>
-								{#if card.distanceRecord && card.r.type === 'ride'}
+								{#if card.distanceRecord && (card.r.type === 'ride' || card.r.type === 'run')}
 									<span class="text-[0.6875rem] text-quiet tabular-nums">
 										{m.metric_moving_time()}
 										<span class="metric-value"
@@ -317,6 +325,10 @@
 				</div>
 			</section>
 		{/if}
+	{/if}
+
+	{#if running && s?.running_periods?.length}
+		<RunningTrends periods={s.running_periods} />
 	{/if}
 
 	{#if data.user}

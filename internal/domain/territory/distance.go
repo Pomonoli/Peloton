@@ -21,12 +21,16 @@ func CellAt(lat, lon float64) (Cell, error) {
 // Distances measures the GPS path in millimeters per cell. Device odometers
 // help validate legs but cannot contribute distance that has no GPS location.
 func Distances(samples []domain.StreamSample) (map[Cell]int64, error) {
+	return SportDistances(samples, domain.ActivityTypeRide)
+}
+
+func SportDistances(samples []domain.StreamSample, sport domain.ActivityType) (map[Cell]int64, error) {
 	if len(samples) < 2 {
 		return nil, nil
 	}
 	totals := make(map[Cell]float64)
 	grid := make(map[Cell]cellGeometry)
-	stream := domain.ValidateCyclingStream(samples)
+	stream := domain.ValidateSportStream(samples, sport)
 	for i, sample := range samples[1:] {
 		leg := stream.Legs[i+1]
 		if !leg.Valid || !leg.HasGPS || leg.DistanceM <= 0 {

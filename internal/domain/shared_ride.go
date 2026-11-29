@@ -38,8 +38,12 @@ type movingGPSLeg struct {
 // CompareRideTracks compares continuous moving intervals on the absolute
 // recording clock. It interpolates only inside validated GPS legs.
 func CompareRideTracks(first, second []StreamSample, firstZones, secondZones []PrivacyZone) RideProximity {
-	a := movingGPSLegs(first, firstZones)
-	b := movingGPSLegs(second, secondZones)
+	return CompareSportTracks(ActivityTypeRide, first, second, firstZones, secondZones)
+}
+
+func CompareSportTracks(sport ActivityType, first, second []StreamSample, firstZones, secondZones []PrivacyZone) RideProximity {
+	a := movingGPSLegs(sport, first, firstZones)
+	b := movingGPSLegs(sport, second, secondZones)
 	var shared, encounters []proximityInterval
 	for i, j := 0, 0; i < len(a) && j < len(b); {
 		left, right := a[i], b[j]
@@ -63,16 +67,16 @@ func CompareRideTracks(first, second []StreamSample, firstZones, secondZones []P
 	return RideProximity{Encounters: briefEncounters(encounters)}
 }
 
-func movingGPSLegs(samples []StreamSample, zones []PrivacyZone) []movingGPSLeg {
+func movingGPSLegs(sport ActivityType, samples []StreamSample, zones []PrivacyZone) []movingGPSLeg {
 	var out []movingGPSLeg
-	validated := ValidateCyclingStream(samples)
+	validated := ValidateSportStream(samples, sport)
 	for i := 1; i < len(samples); i++ {
 		leg := validated.Legs[i]
 		if !leg.Valid || !leg.HasGPS || leg.DistanceM < 0.8*leg.Seconds {
 			continue
 		}
-		a, _ := cyclingPosition(samples[i-1])
-		b, _ := cyclingPosition(samples[i])
+		a, _ := recordingPosition(samples[i-1])
+		b, _ := recordingPosition(samples[i])
 		from := routePosition(a)
 		delta := routePosition(b).sub(from)
 		if delta.dot(delta) < .64*leg.Seconds*leg.Seconds {

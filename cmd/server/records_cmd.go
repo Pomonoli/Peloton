@@ -230,7 +230,7 @@ func (r *recordRebuilder) rebuildSource(ctx context.Context, act *domain.Activit
 	if err := r.compute.Recalculate(ctx, src.ID); err != nil {
 		return err
 	}
-	if act.Type != domain.ActivityTypeRide {
+	if act.Type != domain.ActivityTypeRide && act.Type != domain.ActivityTypeRun {
 		return nil
 	}
 	_, _, gps, err := r.streams.FirstGeoPoint(ctx, src.ID)

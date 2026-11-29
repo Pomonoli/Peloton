@@ -37,7 +37,7 @@ func (v Viewer) ActivityReadContext(ctx context.Context) context.Context {
 }
 
 func (v *Visibility) Resolve(ctx context.Context, act domain.Activity, viewer *domain.UserID) (Viewer, bool) {
-	if !memberCanView(act, viewer) {
+	if !memberCanView(act, viewer) || (port.Sport(ctx) != "" && act.Type != port.Sport(ctx)) {
 		return Viewer{}, false
 	}
 	result := Viewer{viewer: viewer, IsOwner: *viewer == act.UserID}

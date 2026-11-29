@@ -608,8 +608,8 @@ try {
 			assert.deepEqual(
 				(await menu.getByRole('link').allTextContents()).map((label) => label.trim()),
 				width === 390
-					? ['My body', 'Gear', 'Connections', 'Settings', 'Admin']
-					: ['My body', 'Gear', 'Connections', 'Settings']
+					? ['Peloton Run', 'My body', 'Gear', 'Connections', 'Settings', 'Admin']
+					: ['Peloton Run', 'My body', 'Gear', 'Connections', 'Settings']
 			);
 			await page.keyboard.press('Escape');
 			await menu.waitFor({ state: 'hidden' });

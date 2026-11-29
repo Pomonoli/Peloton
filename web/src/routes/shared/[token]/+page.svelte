@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { APP_NAME } from '$app/env/public';
+	import { sportHref, sportOf } from '#lib/sport.js';
 	import { page } from '$app/state';
 	import { signInURL } from '#lib/auth-navigation.js';
 	import SportIcon from '#lib/components/SportIcon.svelte';
@@ -55,6 +56,12 @@
 			if (!res.ok) throw new Error();
 			const body = await res.json();
 			if (signal.aborted) return;
+			const kind = body.activity?.type;
+			if ((kind === 'ride' || kind === 'run') && kind !== sportOf(page.url)) {
+				const url = new URL(window.location.href);
+				window.location.replace(sportHref(url.pathname + url.search + url.hash, kind));
+				return;
+			}
 			activity = body.activity;
 			owner = body.owner;
 		} catch {

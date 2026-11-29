@@ -1,5 +1,6 @@
 import type { Feature } from 'geojson';
 import type { DataDrivenPropertyValueSpecification, ExpressionSpecification } from 'maplibre-gl';
+import { activeSport, formatPace } from '#lib/sport.js';
 import { intlLocale } from '#lib/format.js';
 import { m } from '#lib/paraglide/messages.js';
 
@@ -54,6 +55,8 @@ const scales: Record<HeatmapMetric, { ticks: number[]; colors: string[]; unit: s
 };
 
 export function heatmapMetricLabel(metric: HeatmapMetric) {
+	if (activeSport() === 'run' && metric === 'speed') return m.sport_pace();
+	if (activeSport() === 'run' && metric === 'power') return m.sport_running_power();
 	return {
 		density: m.heatmap_density,
 		speed: m.heatmap_speed,
@@ -67,8 +70,10 @@ export function heatmapMetricLabel(metric: HeatmapMetric) {
 
 export function heatmapValue(metric: HeatmapMetric, value: number | null | undefined) {
 	if (typeof value !== 'number' || !Number.isFinite(value)) return m.heatmap_insufficient();
+	if (activeSport() === 'run' && metric === 'speed') return formatPace(value / 3.6);
 	const number = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 1 }).format(value);
-	const unit = scales[metric].unit;
+	const unit =
+		activeSport() === 'run' && metric === 'cadence' ? m.sport_cadence_unit() : scales[metric].unit;
 	return unit ? `${number} ${unit}` : number;
 }
 
@@ -147,7 +152,7 @@ export function adaptiveHeatmapScale(
 	const trim = sorted.length >= 10 ? Math.ceil(last * 0.02) : 0;
 	let low = sorted[trim]!;
 	let high = sorted[last - trim]!;
-	const range = minimumRange[metric];
+	const range = activeSport() === 'run' && metric === 'speed' ? 3 : minimumRange[metric];
 
 	if (sorted[0] === sorted[last]) return [{ value: low, color: colors[middle]! }];
 	if (high - low < range) {

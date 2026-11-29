@@ -1049,7 +1049,7 @@ func (r *ActivityRepo) ListActivitiesForUser(
 		   FROM activities
 		  WHERE user_id = $1
 		    AND start_time BETWEEN $2 AND $3
-		    AND deleted_at IS NULL`+communityReadSQL(ctx, "")+`
+		    AND deleted_at IS NULL`+communityReadSQL(ctx, "")+sportReadSQL(ctx, "type")+`
 		  ORDER BY start_time ASC`,
 		userID.UUID(), start, end,
 	)
@@ -1075,7 +1075,7 @@ func (r *ActivityRepo) ListRecentActivitiesForUser(
 		`SELECT `+activityColumns+`
 		   FROM activities
 		  WHERE user_id = $1
-		    AND deleted_at IS NULL`+communityReadSQL(ctx, "")+`
+		    AND deleted_at IS NULL`+communityReadSQL(ctx, "")+sportReadSQL(ctx, "type")+`
 		  ORDER BY start_time DESC
 		  LIMIT $2`,
 		userID.UUID(), limit,
@@ -1096,7 +1096,7 @@ func (r *ActivityRepo) ActivityTotals(ctx context.Context, userID domain.UserID)
 		        COALESCE(sum(moving_duration_s), 0),
 		        COALESCE(sum(elevation_gain_m), 0)
 		   FROM activities
-		  WHERE user_id = $1 AND deleted_at IS NULL`+communityReadSQL(ctx, ""),
+		  WHERE user_id = $1 AND deleted_at IS NULL`+communityReadSQL(ctx, "")+sportReadSQL(ctx, "type"),
 		userID.UUID()).Scan(&out.Count, &out.DistanceM, &out.MovingS, &out.ElevationGainM)
 	if err != nil {
 		return port.ActivityTotalsResult{}, fmt.Errorf("activity totals: %w", err)
@@ -1114,7 +1114,7 @@ func (r *ActivityRepo) ActivityYearStats(ctx context.Context, userID domain.User
 		        COALESCE(sum(moving_duration_s), 0),
 		        COALESCE(sum(elevation_gain_m), 0)
 		   FROM activities
-		  WHERE user_id = $1 AND deleted_at IS NULL`+communityReadSQL(ctx, "")+`
+		  WHERE user_id = $1 AND deleted_at IS NULL`+communityReadSQL(ctx, "")+sportReadSQL(ctx, "type")+`
 		  GROUP BY yr ORDER BY yr DESC`,
 		userID.UUID())
 	if err != nil {
@@ -1226,7 +1226,7 @@ func (r *ActivityRepo) ActivityFacets(
 			conds = append(conds, col+" <> ''")
 		}
 		rows, qerr := db.Query(ctx,
-			`SELECT `+col+`, count(*) FROM activities WHERE `+strings.Join(conds, " AND ")+communityReadSQL(ctx, "")+
+			`SELECT `+col+`, count(*) FROM activities WHERE `+strings.Join(conds, " AND ")+communityReadSQL(ctx, "")+sportReadSQL(ctx, "type")+
 				` GROUP BY `+col+` ORDER BY count(*) DESC`, args...)
 		if qerr != nil {
 			return nil, qerr
@@ -1250,7 +1250,7 @@ func (r *ActivityRepo) ActivityFacets(
 		return nil, nil, 0, fmt.Errorf("facet discipline: %w", err)
 	}
 	if err = db.QueryRow(ctx,
-		`SELECT count(*) FROM activities WHERE user_id = $1 AND deleted_at IS NULL`+communityReadSQL(ctx, ""),
+		`SELECT count(*) FROM activities WHERE user_id = $1 AND deleted_at IS NULL`+communityReadSQL(ctx, "")+sportReadSQL(ctx, "type"),
 		userID.UUID()).Scan(&total); err != nil {
 		return nil, nil, 0, fmt.Errorf("facet total: %w", err)
 	}
@@ -1288,7 +1288,7 @@ func (r *ActivityRepo) ListActivitiesFiltered(
 	db := dbtx(ctx, r.pool)
 
 	conds, args := activityFilterConds(userID, filter, "")
-	where := strings.Join(conds, " AND ") + communityReadSQL(ctx, "")
+	where := strings.Join(conds, " AND ") + communityReadSQL(ctx, "") + sportReadSQL(ctx, "type")
 
 	var matched int
 	if err := db.QueryRow(ctx,
@@ -1351,7 +1351,7 @@ func (r *ActivityRepo) ListMemberActivities(
 		`SELECT `+activityColumns+`
 		   FROM activities a
 		   WHERE `+communityActivitySQL+`
-		     AND a.user_id = $2 AND `+cyclingActivitySQL+`
+		     AND a.user_id = $2 AND `+cyclingActivitySQL+sportReadSQL(ctx, "a.type")+`
 		   ORDER BY a.start_time DESC, a.id DESC
 		   LIMIT $3 OFFSET $4`,
 		viewerID.UUID(), ownerID.UUID(), limit, offset)
@@ -1531,7 +1531,7 @@ func (r *ActivityRepo) ActivityTotalsForRange(ctx context.Context, userID domain
 		        COALESCE(sum(moving_duration_s), 0),
 		        COALESCE(sum(elevation_gain_m), 0)
 		   FROM activities
-		  WHERE user_id = $1 AND deleted_at IS NULL`+communityReadSQL(ctx, "")+`
+		  WHERE user_id = $1 AND deleted_at IS NULL`+communityReadSQL(ctx, "")+sportReadSQL(ctx, "type")+`
 		    AND start_time >= $2 AND start_time < $3`,
 		userID.UUID(), start.UTC(), end.UTC()).Scan(&out.Count, &out.DistanceM, &out.MovingS, &out.ElevationGainM)
 	if err != nil {
@@ -1678,9 +1678,9 @@ func (r *ActivityRepo) CyclingWeeks(ctx context.Context, userID domain.UserID, s
 	rows, err := dbtx(ctx, r.pool).Query(ctx, `
 		SELECT date_trunc('week', start_time AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',
 		       COALESCE(sum(distance_m), 0)
-		FROM activities WHERE user_id = $1 AND type = 'ride' AND deleted_at IS NULL
+		FROM activities WHERE user_id = $1 AND type = $4 AND deleted_at IS NULL
 		  AND start_time >= $2 AND start_time < $3`+communityReadSQL(ctx, "")+`
-		GROUP BY 1 ORDER BY 1`, userID.UUID(), start, end)
+		GROUP BY 1 ORDER BY 1`, userID.UUID(), start, end, string(port.SportOrCycling(ctx)))
 	if err != nil {
 		return nil, err
 	}
@@ -1696,7 +1696,7 @@ func (r *ActivityRepo) ActivitySportTotals(ctx context.Context, userID domain.Us
 		SELECT type, count(*), COALESCE(sum(distance_m), 0), COALESCE(sum(moving_duration_s), 0),
 		       3.6 * sum(distance_m) FILTER (WHERE distance_m >= 0 AND distance_m < 'Infinity'::float8 AND moving_duration_s > 0 AND moving_duration_s <= elapsed_duration_s) /
 		       NULLIF(sum(moving_duration_s) FILTER (WHERE distance_m >= 0 AND distance_m < 'Infinity'::float8 AND moving_duration_s > 0 AND moving_duration_s <= elapsed_duration_s), 0)
-		FROM activities WHERE user_id = $1 AND deleted_at IS NULL`+communityReadSQL(ctx, "")+`
+		FROM activities WHERE user_id = $1 AND deleted_at IS NULL`+communityReadSQL(ctx, "")+sportReadSQL(ctx, "type")+`
 		GROUP BY type ORDER BY count(*) DESC, type`, userID.UUID())
 	if err != nil {
 		return nil, err
@@ -1720,16 +1720,17 @@ func (r *ActivityRepo) TrainingStressDays(ctx context.Context, userID domain.Use
 					  AND src.id::text = a.merge_provenance ->> 'training_load'
 					  AND src.parsed #> '{summary,tss}' = to_jsonb(a.tss)
 				) THEN 'imported'
+				WHEN a.type = 'run' THEN CASE WHEN a.intensity_factor IS NULL THEN 'duration' ELSE 'sensor' END
 				WHEN a.avg_power_w > 0 OR a.normalized_power_w > 0 OR a.avg_heart_rate_bpm > 0 THEN 'sensor'
 				ELSE 'duration'
 			END AS coverage
 			FROM activities a
-			WHERE a.user_id = $1 AND a.deleted_at IS NULL AND a.type = 'ride' AND a.start_time < $2`+communityReadSQL(ctx, "a.")+`
+			WHERE a.user_id = $1 AND a.deleted_at IS NULL AND a.type = $3 AND a.start_time < $2`+communityReadSQL(ctx, "a.")+`
 		)
 		SELECT to_char(day, 'YYYY-MM-DD'), COALESCE(sum(tss) FILTER (WHERE coverage <> 'missing'), 0),
 		       count(*) FILTER (WHERE coverage = 'imported'), count(*) FILTER (WHERE coverage = 'sensor'),
 		       count(*) FILTER (WHERE coverage = 'duration'), count(*) FILTER (WHERE coverage = 'missing')
-		FROM stress GROUP BY day ORDER BY day`, userID.UUID(), end)
+		FROM stress GROUP BY day ORDER BY day`, userID.UUID(), end, string(port.SportOrCycling(ctx)))
 	if err != nil {
 		return nil, err
 	}

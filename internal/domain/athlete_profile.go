@@ -23,13 +23,15 @@ import (
 type AthleteMetricKey string
 
 const (
-	AthleteFTPWatts      AthleteMetricKey = "ftp_watts"      // functional threshold power
-	AthleteThresholdHR   AthleteMetricKey = "threshold_hr"   // lactate-threshold HR (bpm)
-	AthleteMaxHR         AthleteMetricKey = "max_hr"         // observed max HR (bpm)
-	AthleteRestingHR     AthleteMetricKey = "resting_hr"     // resting HR (bpm)
-	AthleteWeightKg      AthleteMetricKey = "weight_kg"      // body weight (kg)
-	AthleteHeightCm      AthleteMetricKey = "height_cm"      // height (cm)
-	AthleteThresholdPace AthleteMetricKey = "threshold_pace" // run threshold pace (sec/km)
+	AthleteFTPWatts       AthleteMetricKey = "ftp_watts"    // functional threshold power
+	AthleteThresholdHR    AthleteMetricKey = "threshold_hr" // lactate-threshold HR (bpm)
+	AthleteMaxHR          AthleteMetricKey = "max_hr"       // observed max HR (bpm)
+	AthleteRestingHR      AthleteMetricKey = "resting_hr"   // resting HR (bpm)
+	AthleteWeightKg       AthleteMetricKey = "weight_kg"    // body weight (kg)
+	AthleteHeightCm       AthleteMetricKey = "height_cm"    // height (cm)
+	AthleteRunThresholdHR AthleteMetricKey = "run_threshold_hr"
+	AthleteRunMaxHR       AthleteMetricKey = "run_max_hr"
+	AthleteThresholdPace  AthleteMetricKey = "threshold_pace" // run threshold pace (sec/km)
 )
 
 // AthleteMetricSpec describes a metric for validation + UI rendering.
@@ -51,6 +53,8 @@ var AthleteMetricSpecs = []AthleteMetricSpec{
 	{AthleteWeightKg, "Weight", "kg", 25, 250},
 	{AthleteHeightCm, "Height", "cm", 100, 250},
 	{AthleteThresholdPace, "Threshold pace", "sec/km", 120, 900},
+	{AthleteRunThresholdHR, "Running threshold HR", "bpm", 80, 230},
+	{AthleteRunMaxHR, "Running max HR", "bpm", 100, 240},
 }
 
 // SpecFor returns the spec for a key (ok=false for unknown keys).

@@ -28,23 +28,23 @@ func EstimateGPSMovingTime(samples []StreamSample, duration time.Duration, activ
 	return min(timing.moving.Round(time.Second), duration.Truncate(time.Second)), true
 }
 
-func gpsTimingLegs(samples []StreamSample) CyclingStream {
-	gps := CyclingStream{Legs: make([]CyclingLeg, len(samples))}
+func gpsTimingLegs(samples []StreamSample) MotionStream {
+	gps := MotionStream{Legs: make([]MotionLeg, len(samples))}
 	maxGap := cyclingGapLimit(samples)
 	for i := 1; i < len(samples); i++ {
 		a, b := samples[i-1], samples[i]
 		if !ContinuousRecordingLeg(a, b, maxGap) {
 			continue
 		}
-		from, fromOK := cyclingPosition(a)
-		to, toOK := cyclingPosition(b)
+		from, fromOK := recordingPosition(a)
+		to, toOK := recordingPosition(b)
 		if !fromOK || !toOK {
 			continue
 		}
 		dt := b.Timestamp.Sub(a.Timestamp).Seconds()
 		distance := HaversineMeters(from, to)
 		if validCyclingSpeed(distance / dt) {
-			gps.Legs[i] = CyclingLeg{Seconds: dt, DistanceM: distance, Valid: true, HasMotion: true, HasGPS: true}
+			gps.Legs[i] = MotionLeg{Seconds: dt, DistanceM: distance, Valid: true, HasMotion: true, HasGPS: true}
 		}
 	}
 	// A quick change at a stop can be credible when motion continues on
@@ -61,7 +61,7 @@ type movingTimeEstimate struct {
 	timer            int
 }
 
-func (m *movingTimeEstimate) addSection(samples []StreamSample, legs []CyclingLeg, start, end int) {
+func (m *movingTimeEstimate) addSection(samples []StreamSample, legs []MotionLeg, start, end int) {
 	var inMotion bool
 	left, right := start, start
 	stillUntil := start
@@ -105,8 +105,8 @@ func (m *movingTimeEstimate) addInterval(start, end time.Time, inMotion bool) {
 }
 
 func movingGPSWindow(a, b StreamSample, path float64, inMotion bool) bool {
-	from, _ := cyclingPosition(a)
-	to, _ := cyclingPosition(b)
+	from, _ := recordingPosition(a)
+	to, _ := recordingPosition(b)
 	net := HaversineMeters(from, to)
 	seconds := b.Timestamp.Sub(a.Timestamp).Seconds()
 	// Require coherent displacement to start moving. While moving, allow

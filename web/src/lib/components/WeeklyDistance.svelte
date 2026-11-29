@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { activeSport } from '#lib/sport.js';
+	const running = activeSport() === 'run';
 	import { tickStep } from '#lib/chart-scale.js';
 	import { intlLocale } from '#lib/format.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -42,7 +44,12 @@
 		<p class="text-xs text-quiet">{m.overview_weekly_calendar()}</p>
 	</div>
 	<p class="mb-0.5 min-h-5 text-right text-xs text-accent-300" aria-live="polite">
-		{detail || (!hasDistance ? m.overview_no_cycling_distance() : '')}
+		{detail ||
+			(!hasDistance
+				? running
+					? m.sport_no_running_distance()
+					: m.overview_no_cycling_distance()
+				: '')}
 	</p>
 	<div class="mb-5 flex h-32 gap-2 sm:h-43 xl:h-49">
 		<div

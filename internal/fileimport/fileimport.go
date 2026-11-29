@@ -7,6 +7,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -228,7 +229,11 @@ func parseFIT(raw []byte) (*cairnv1.ActivitySourcePayload, *cairnv1.ActivityStre
 
 	b := newActivityBuilder("", sport)
 	for _, rec := range act.Records {
-		b.add(fitRecordSample(rec))
+		point := fitRecordSample(rec)
+		if sport == fit.SportRunning.String() && point.Cad != nil {
+			point.Cad = new(2 * *point.Cad)
+		}
+		b.add(point)
 	}
 	return finishFIT(b, act)
 }
@@ -480,6 +485,7 @@ func (b *activityBuilder) finishWithin(recordedStart, recordedEnd time.Time) (*c
 		ElapsedDuration:    durationpb.New(end.Sub(start)),
 		MovingDuration:     durationpb.New(end.Sub(start)),
 		Timezone:           "UTC",
+		CustomSubtype:      runningSubtype(b.sport),
 		Summary:            c.summary(pts),
 	}
 	return payload, st, nil
@@ -508,20 +514,70 @@ func trackTimeBounds(pts []samplePoint, recordedStart, recordedEnd time.Time) (t
 }
 
 func mapSport(sport string) (cairnv1.ActivityType, cairnv1.Discipline) {
-	s := strings.ToLower(sport)
-	switch {
-	case strings.Contains(s, "cycl"), strings.Contains(s, "ride"), strings.Contains(s, "bike"), strings.Contains(s, "biking"):
+	switch normaliseSport(sport) {
+	case "cycling", "ride", "bike", "biking", "bicycle", "bicycling", "roadcycling", "ebiking", "ebikeride",
+		"indoorcycling", "virtualride", "handcycle", "handcycling", "spinning":
 		return cairnv1.ActivityType_ACTIVITY_TYPE_RIDE, cairnv1.Discipline_DISCIPLINE_RIDE_ROAD
-	case strings.Contains(s, "run"):
+	case "gravelcycling", "gravelride":
+		return cairnv1.ActivityType_ACTIVITY_TYPE_RIDE, cairnv1.Discipline_DISCIPLINE_RIDE_GRAVEL
+	case "mountainbiking", "mountainbikeride", "mtb":
+		return cairnv1.ActivityType_ACTIVITY_TYPE_RIDE, cairnv1.Discipline_DISCIPLINE_RIDE_MTB
+	case "cyclocross":
+		return cairnv1.ActivityType_ACTIVITY_TYPE_RIDE, cairnv1.Discipline_DISCIPLINE_RIDE_CYCLOCROSS
+	case "trackcycling":
+		return cairnv1.ActivityType_ACTIVITY_TYPE_RIDE, cairnv1.Discipline_DISCIPLINE_RIDE_TRACK
+	case "bmx":
+		return cairnv1.ActivityType_ACTIVITY_TYPE_RIDE, cairnv1.Discipline_DISCIPLINE_RIDE_BMX
+	case "run", "running", "roadrunning", "roadrun", "virtualrun":
 		return cairnv1.ActivityType_ACTIVITY_TYPE_RUN, cairnv1.Discipline_DISCIPLINE_RUN_ROAD
-	case strings.Contains(s, "hik"):
+	case "trailrun", "trailrunning":
+		return cairnv1.ActivityType_ACTIVITY_TYPE_RUN, cairnv1.Discipline_DISCIPLINE_RUN_TRAIL
+	case "trackrun", "trackrunning":
+		return cairnv1.ActivityType_ACTIVITY_TYPE_RUN, cairnv1.Discipline_DISCIPLINE_RUN_TRACK
+	case "treadmill", "treadmillrun", "treadmillrunning", "indoorrunning":
+		return cairnv1.ActivityType_ACTIVITY_TYPE_RUN, cairnv1.Discipline_DISCIPLINE_UNSPECIFIED
+	case "hike", "hiking":
 		return cairnv1.ActivityType_ACTIVITY_TYPE_HIKE, cairnv1.Discipline_DISCIPLINE_UNSPECIFIED
-	case strings.Contains(s, "walk"):
+	case "walk", "walking":
 		return cairnv1.ActivityType_ACTIVITY_TYPE_WALK, cairnv1.Discipline_DISCIPLINE_UNSPECIFIED
-	case strings.Contains(s, "swim"):
+	case "swim", "swimming":
 		return cairnv1.ActivityType_ACTIVITY_TYPE_SWIM, cairnv1.Discipline_DISCIPLINE_UNSPECIFIED
 	}
 	return cairnv1.ActivityType_ACTIVITY_TYPE_WORKOUT, cairnv1.Discipline_DISCIPLINE_UNSPECIFIED
+}
+
+func normaliseSport(raw string) string {
+	return strings.NewReplacer(" ", "", "-", "", "_", "").Replace(strings.ToLower(strings.TrimSpace(raw)))
+}
+
+func runningSubtype(raw string) string {
+	switch normaliseSport(raw) {
+	case "treadmill", "treadmillrun", "treadmillrunning", "indoorrunning":
+		return "treadmill"
+	}
+	return ""
+}
+
+// ApplyTypeHint selects a sport for a file with blank or generic metadata.
+// Numeric GPX type codes vary by exporter and need explicit interpretation.
+func ApplyTypeHint(p *cairnv1.ActivitySourcePayload, hint domain.ActivityType) error {
+	if hint == "" {
+		return nil
+	}
+	if hint != domain.ActivityTypeRide && hint != domain.ActivityTypeRun {
+		return fmt.Errorf("invalid activity type hint %q", hint)
+	}
+	typ, discipline := mapSport(string(hint))
+	if p.Type == typ {
+		return nil
+	}
+	raw := strings.TrimSpace(p.GetProviderNativeType())
+	_, numeric := strconv.Atoi(raw)
+	if p.Type != cairnv1.ActivityType_ACTIVITY_TYPE_WORKOUT || (raw != "" && raw != "generic" && raw != "Other" && numeric != nil) {
+		return fmt.Errorf("activity type conflicts with the original recording")
+	}
+	p.Type, p.Discipline = typ, discipline
+	return nil
 }
 
 func mkF(n int) []float64 {

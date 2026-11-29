@@ -65,6 +65,8 @@ type UploadInput struct {
 	UserID   domain.UserID
 	Filename string
 	Raw      []byte
+	// TypeHint classifies an otherwise unlabeled file before it enters matching.
+	TypeHint domain.ActivityType
 	// RawBlobKey names the object the bytes already live under (presigned
 	// upload); empty means the ingester archives Raw itself.
 	RawBlobKey string

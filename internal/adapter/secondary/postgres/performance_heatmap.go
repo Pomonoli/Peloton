@@ -24,7 +24,7 @@ func NewPerformanceHeatmapRepo(pool *pgxpool.Pool) *PerformanceHeatmapRepo {
 }
 
 // Bump the prefix when the bin format or aggregation changes.
-const heatmapSignatureSQL = `md5('v3:' || p.id::text || ':' ||
+const heatmapSignatureSQL = `md5((CASE WHEN a.type = 'run' THEN 'v3:run:' ELSE 'v3:' END) || p.id::text || ':' ||
 	string_agg(src.id::text || ':' || src.heatmap_revision::text || ':' ||
 		COALESCE(src.parsed->>'power_recorded', ''), ',' ORDER BY src.id))`
 
@@ -166,7 +166,7 @@ func (r *PerformanceHeatmapRepo) HeatmapResultActivities(ctx context.Context, vi
 		activityIDs = append(activityIDs, id.UUID())
 	}
 	rows, err := dbtx(ctx, r.pool).Query(ctx, `SELECT `+activityColumns+`
-		FROM activities a WHERE a.id=ANY($2) AND `+communityActivitySQL+`
+		FROM activities a WHERE a.id=ANY($2) AND `+communityActivitySQL+sportReadSQL(ctx, "a.type")+`
 		ORDER BY `+activitySortSQL(sort)+`, id DESC LIMIT $3 OFFSET $4`, viewer.UUID(), activityIDs, limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("query heatmap activities: %w", err)
@@ -236,7 +236,7 @@ func lockedHeatmapSignature(ctx context.Context, tx pgx.Tx, activityID domain.Ac
 		return "", err
 	}
 	var current string
-	err = tx.QueryRow(ctx, `SELECT `+heatmapSignatureSQL+heatmapSourcesSQL+` WHERE a.id=$1 GROUP BY p.id`, id).Scan(&current)
+	err = tx.QueryRow(ctx, `SELECT `+heatmapSignatureSQL+heatmapSourcesSQL+` WHERE a.id=$1 GROUP BY a.id,p.id`, id).Scan(&current)
 	return current, err
 }
 
@@ -307,11 +307,11 @@ func (r *PerformanceHeatmapRepo) VisitHeatmapBins(ctx context.Context, member do
 			return err
 		}
 	}
-	args := []any{ids, versions, member.UUID(), int(viewport.Level)}
+	args := []any{ids, versions, member.UUID(), int(viewport.Level), string(port.SportOrCycling(ctx))}
 	filter, args := heatmapViewportSQL(viewport.Bounds, args)
 	rows, err := dbtx(ctx, r.pool).Query(ctx, `SELECT t.bins
 		FROM unnest($1::uuid[], $2::text[]) f(id,signature)
-		JOIN activities a ON a.id=f.id AND a.user_id=$3 AND a.deleted_at IS NULL AND a.type='ride'
+		JOIN activities a ON a.id=f.id AND a.user_id=$3 AND a.deleted_at IS NULL AND a.type=$5
 		JOIN performance_heatmap_cache h ON h.activity_id=f.id AND h.signature=f.signature
 		JOIN performance_heatmap_tiles t ON t.activity_id=f.id AND t.level=$4
 		WHERE TRUE`+communityReadSQL(ctx, "a.")+filter+` ORDER BY t.activity_id, t.tile_x, t.tile_y`, args...)
@@ -351,7 +351,7 @@ func heatmapViewportSQL(bounds *domain.CatalogSegmentBounds, args []any) (string
 		// A cell may straddle a tile boundary. Read the adjacent tiles too,
 		// so lines and their full cumulative sums don't flicker at seams.
 		args = append(args, max(0, low.Y-1), min(heatmap.TileCount-1, high.Y+1))
-		filter = " AND t.tile_y BETWEEN $5 AND $6"
+		filter = " AND t.tile_y BETWEEN $6 AND $7"
 		width := high.X - low.X + 1
 		if b.MinLon > b.MaxLon {
 			width += heatmap.TileCount
@@ -359,8 +359,8 @@ func heatmapViewportSQL(bounds *domain.CatalogSegmentBounds, args []any) (string
 		if width < heatmap.TileCount-2 {
 			west, east := (low.X+heatmap.TileCount-1)%heatmap.TileCount, (high.X+1)%heatmap.TileCount
 			args = append(args, west, east)
-			filter += ` AND (($7::smallint <= $8::smallint AND t.tile_x BETWEEN $7 AND $8)
-				OR ($7 > $8 AND (t.tile_x >= $7 OR t.tile_x <= $8)))`
+			filter += ` AND (($8::smallint <= $9::smallint AND t.tile_x BETWEEN $8 AND $9)
+				OR ($8 > $9 AND (t.tile_x >= $8 OR t.tile_x <= $9)))`
 		}
 	}
 	return filter, args

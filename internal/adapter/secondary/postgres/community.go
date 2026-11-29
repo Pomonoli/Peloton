@@ -28,7 +28,7 @@ func (r *ActivityRepo) ListCommunityMembers(ctx context.Context, viewer domain.U
 			SELECT count(*) AS activity_count,
 			       COALESCE(sum(a.distance_m) FILTER (WHERE a.type = $2
 					AND a.distance_m > 0 AND a.distance_m < 'Infinity'::float8), 0) AS cycling_distance_m
-			FROM activities a WHERE a.user_id = u.id AND `+communityActivitySQL+`
+			FROM activities a WHERE a.user_id = u.id AND `+communityActivitySQL+sportReadSQL(ctx, "a.type")+`
 		) stats
 		LEFT JOIN LATERAL (
 			SELECT a.id, a.title, a.start_time
@@ -37,7 +37,7 @@ func (r *ActivityRepo) ListCommunityMembers(ctx context.Context, viewer domain.U
 		) ride ON true
 		WHERE u.status <> 'deleted' AND `+cyclingRiderSQL+`
 		ORDER BY lower(COALESCE(NULLIF(u.display_name, ''), u.username::text)), u.username`,
-		viewer.UUID(), string(domain.ActivityTypeRide))
+		viewer.UUID(), string(port.SportOrCycling(ctx)))
 	if err != nil {
 		return nil, fmt.Errorf("query community directory: %w", err)
 	}

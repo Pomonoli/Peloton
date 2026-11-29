@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/opencairn-org/cairn-core/internal/domain"
@@ -225,7 +226,14 @@ func (uc *RecomputeActivityFromSources) applyOverlays(
 	if err := applyCyclingSummary(load, merged, sources, overlay.DistanceM == nil); err != nil {
 		return err
 	}
+	if err := applyRunningSummary(load, merged, overlay.DistanceM == nil); err != nil {
+		return err
+	}
 	merged.RecalculateAverageSpeed()
+	winner, hasScore := merged.MergeProvenance.Winner(domain.FieldGroupTrainingLoad)
+	if hasScore && !slices.ContainsFunc(trainingSourcesForSport(merged.Type, sources), func(source domain.ActivitySource) bool { return source.ID == winner }) {
+		merged.Summary.TSS, merged.Summary.IntensityFactor = nil, nil
+	}
 	if err := estimateTrainingStress(ctx, merged, uc.athlete); err != nil {
 		return err
 	}

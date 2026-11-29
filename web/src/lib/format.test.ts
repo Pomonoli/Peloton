@@ -242,3 +242,20 @@ it('adds provided segment speed while preserving the formatted time', () => {
 	expect(formatTimeAndSpeed('120.49 sec', 32.567)).toBe('120.49 sec · 32.6 km/h');
 	expect(formatTimeAndSpeed('120.49 sec', null)).toBe('120.49 sec');
 });
+
+it('shows running performance as kilometres and pace even with imperial account preferences', () => {
+	vi.stubGlobal('window', { location: new URL('https://peloton.test/activities?sport=run') });
+	try {
+		setPrefs({ units: 'imperial' });
+		expect(formatSpeed(3.125)).toBe('5:20 /km');
+		expect(formatSpeed(null)).toBe('—');
+		expect(formatSpeedKmh(12)).toBe('5:00 /km');
+		expect(formatSpeedKmh(null)).toBe('—');
+		expect(formatPace(1000 / 324)).toBe('5:24 /km');
+		expect(formatPace(0)).toBe('—');
+		expect(formatTimeAndSpeed('25:00', 12)).toBe('25:00 · 5:00 /km');
+		expect(formatDistanceEffort(5000, 1500)).toBe('25:00 · 5:00 /km');
+	} finally {
+		vi.unstubAllGlobals();
+	}
+});

@@ -90,15 +90,13 @@ func (g *garminRideIngester) checkRemoved(ctx context.Context, user domain.UserI
 }
 
 func garminPayload(ride domain.GarminActivity, file port.UploadInput) (*cairnv1.ActivitySourcePayload, *cairnv1.ActivityStream, error) {
-	var payload *cairnv1.ActivitySourcePayload
-	var stream *cairnv1.ActivityStream
-	var hasFITTimer bool
-	if len(file.Raw) != 0 {
-		p, st, timer, err := fileimport.ParseWithTimer(file.Filename, file.Raw)
-		if err == nil && p.GetElapsedDuration().AsDuration() > 0 {
-			payload, stream = p, st
-			hasFITTimer = timer
-		}
+	activityType := domain.GarminActivityType(ride.Type)
+	if activityType == "" {
+		return nil, nil, port.ErrGarminInvalidRide
+	}
+	payload, stream, hasFITTimer, err := garminRecording(file, activityType)
+	if err != nil {
+		return nil, nil, err
 	}
 	if payload == nil {
 		if ride.StartTime.IsZero() || !timestamppb.New(ride.StartTime).IsValid() || ride.Elapsed <= 0 {
@@ -112,23 +110,60 @@ func garminPayload(ride domain.GarminActivity, file port.UploadInput) (*cairnv1.
 				AvgHeartRateBpm: ride.AvgHeartRate, AvgPowerW: ride.AvgPower, AvgCadence: ride.AvgCadence,
 			},
 		}
-	} else if !hasFITTimer {
+	}
+	applyGarminType(payload, activityType, ride.Type)
+	if stream != nil && !hasFITTimer {
 		applyGarminMovingTime(payload, stream, ride, file.Filename)
 	}
 	if payload.Summary.AvgCadence == nil {
 		payload.Summary.AvgCadence = ride.AvgCadence
 	}
-	payload.Type = cairnv1.ActivityType_ACTIVITY_TYPE_RIDE
-	payload.Discipline = garminDiscipline(ride.Type)
 	payload.ProviderNativeType = ride.Type
-	payload.IsVirtual = strings.Contains(ride.Type, "virtual") || strings.Contains(ride.Type, "indoor")
-	payload.IsEbike = strings.Contains(ride.Type, "e_bike") || strings.Contains(ride.Type, "ebike")
 	payload.Title = strings.TrimSpace(ride.Title)
 	if payload.Title == "" {
-		payload.Title = "Garmin ride"
+		payload.Title = "Garmin " + string(activityType)
 	}
 	payload.Description = ride.Description
 	return payload, stream, nil
+}
+
+func garminRecording(file port.UploadInput, activityType domain.ActivityType) (*cairnv1.ActivitySourcePayload, *cairnv1.ActivityStream, bool, error) {
+	if len(file.Raw) == 0 {
+		return nil, nil, false, nil
+	}
+	payload, stream, timer, err := fileimport.ParseWithTimer(file.Filename, file.Raw)
+	if err != nil || payload.GetElapsedDuration().AsDuration() <= 0 {
+		return nil, nil, false, nil
+	}
+	if kind := protoconv.ActivityTypeFromProto(payload.GetType()); kind != domain.ActivityTypeWorkout && kind != activityType {
+		return nil, nil, false, port.ErrGarminInvalidRide
+	}
+	return payload, stream, timer, nil
+}
+
+func applyGarminType(payload *cairnv1.ActivitySourcePayload, activityType domain.ActivityType, native string) {
+	if activityType == domain.ActivityTypeRide {
+		payload.Type = cairnv1.ActivityType_ACTIVITY_TYPE_RIDE
+		payload.Discipline = garminDiscipline(native)
+		payload.IsVirtual = strings.Contains(native, "virtual") || strings.Contains(native, "indoor")
+		payload.IsEbike = strings.Contains(native, "e_bike") || strings.Contains(native, "ebike")
+		return
+	}
+	payload.Type = cairnv1.ActivityType_ACTIVITY_TYPE_RUN
+	switch native {
+	case "trail_running", "ultra_run":
+		payload.Discipline = cairnv1.Discipline_DISCIPLINE_RUN_TRAIL
+	case "track_running":
+		payload.Discipline = cairnv1.Discipline_DISCIPLINE_RUN_TRACK
+	case "treadmill_running", "indoor_running":
+		payload.CustomSubtype = "treadmill"
+		payload.Discipline = cairnv1.Discipline_DISCIPLINE_UNSPECIFIED
+	default:
+		if payload.Discipline == cairnv1.Discipline_DISCIPLINE_UNSPECIFIED && payload.CustomSubtype == "" {
+			payload.Discipline = cairnv1.Discipline_DISCIPLINE_RUN_ROAD
+		}
+	}
+	payload.IsVirtual = native == "virtual_running"
 }
 
 func garminDiscipline(native string) cairnv1.Discipline {
@@ -153,7 +188,7 @@ func applyGarminMovingTime(payload *cairnv1.ActivitySourcePayload, stream *cairn
 	if ride.Moving > 0 {
 		payload.MovingDuration = durationpb.New(min(ride.Moving, elapsed))
 	}
-	if fileimport.Ext(filename) == ".gpx" && payload.GetMovingDuration().AsDuration() < elapsed {
+	if payload.Type == cairnv1.ActivityType_ACTIVITY_TYPE_RIDE && fileimport.Ext(filename) == ".gpx" && payload.GetMovingDuration().AsDuration() < elapsed {
 		samples := protoconv.ActivityStreamSamplesFromProto(stream, payload.GetStartTime().AsTime())
 		if moving, ok := domain.EstimateGPSMovingTime(samples, elapsed, nil); ok {
 			payload.MovingDuration = durationpb.New(moving)

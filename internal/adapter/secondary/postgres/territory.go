@@ -16,7 +16,12 @@ import (
 )
 
 // Bump when the distance calculation changes.
-const territoryAlgorithm = 1
+func territoryAlgorithm(ctx context.Context) int {
+	if port.SportOrCycling(ctx) == domain.ActivityTypeRun {
+		return 2
+	}
+	return 1
+}
 
 const territoryRidesSQL = `
 	SELECT a.id, a.user_id, a.start_time, p.id AS source, p.heatmap_revision AS revision,
@@ -25,7 +30,7 @@ const territoryRidesSQL = `
 	JOIN users u ON u.id=a.user_id AND u.status <> 'deleted'
 	LEFT JOIN territory_activity_cache c ON c.activity_id=a.id AND c.source_id=p.id
 		AND c.source_revision=p.heatmap_revision AND c.algorithm=$3
-	WHERE a.type='ride' AND a.deleted_at IS NULL AND ` + sharedActivitySQL + `
+	WHERE a.type=$4 AND a.deleted_at IS NULL AND ` + sharedActivitySQL + `
 		AND ` + cyclingRiderSQL + ` AND a.primary_stream_source_id IS NOT NULL AND a.start_time >= $1 AND a.start_time <= $2`
 
 // The assigned color index is retained through renames and account removals.
@@ -46,7 +51,7 @@ func (r *TerritoryRepo) ReadTerritory(ctx context.Context, now time.Time, knownV
 		return out, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	args := []any{now.Add(-port.TerritoryWindow), now, territoryAlgorithm}
+	args := []any{now.Add(-port.TerritoryWindow), now, territoryAlgorithm(ctx), string(port.SportOrCycling(ctx))}
 	err = tx.QueryRow(ctx, `
 		WITH rides AS (`+territoryRidesSQL+`), riders AS (`+territoryRidersSQL+`)
 		SELECT md5(jsonb_build_array($3::smallint,
@@ -92,7 +97,7 @@ func readTerritoryScores(ctx context.Context, tx pgx.Tx, now time.Time) ([]port.
 		WITH rides AS (`+territoryRidesSQL+`)
 		SELECT c.cell, r.user_id, sum(c.distance_mm)::bigint AS distance_mm
 		FROM rides r JOIN territory_activity_cells c ON c.activity_id=r.id
-		WHERE r.ready GROUP BY c.cell, r.user_id ORDER BY c.cell, distance_mm DESC, r.user_id`, now.Add(-port.TerritoryWindow), now, territoryAlgorithm)
+		WHERE r.ready GROUP BY c.cell, r.user_id ORDER BY c.cell, distance_mm DESC, r.user_id`, now.Add(-port.TerritoryWindow), now, territoryAlgorithm(ctx), string(port.SportOrCycling(ctx)))
 	if err != nil {
 		return nil, fmt.Errorf("aggregate territory distances: %w", err)
 	}
@@ -145,8 +150,8 @@ func (r *TerritoryRepo) SaveTerritory(ctx context.Context, ride port.TerritoryRi
 		// replacement can only publish rows still matching the live revision.
 		var id domain.ActivityID
 		err := tx.QueryRow(ctx, `SELECT a.id FROM activities a `+heatmapPrimarySQL+`
-			WHERE a.id=$1 AND p.id=$2 AND p.heatmap_revision=$3 AND a.deleted_at IS NULL
-			FOR UPDATE OF a`, ride.Activity.UUID(), ride.Source.UUID(), ride.Revision).Scan(&id)
+			WHERE a.id=$1 AND p.id=$2 AND p.heatmap_revision=$3 AND a.deleted_at IS NULL AND a.type=$4
+			FOR UPDATE OF a`, ride.Activity.UUID(), ride.Source.UUID(), ride.Revision, string(port.SportOrCycling(ctx))).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -159,7 +164,7 @@ func (r *TerritoryRepo) SaveTerritory(ctx context.Context, ride port.TerritoryRi
 			SET source_id=EXCLUDED.source_id, source_revision=EXCLUDED.source_revision, algorithm=EXCLUDED.algorithm
 			WHERE (territory_activity_cache.source_id, territory_activity_cache.source_revision, territory_activity_cache.algorithm)
 				IS DISTINCT FROM (EXCLUDED.source_id, EXCLUDED.source_revision, EXCLUDED.algorithm)`,
-			id.UUID(), ride.Source.UUID(), ride.Revision, territoryAlgorithm)
+			id.UUID(), ride.Source.UUID(), ride.Revision, territoryAlgorithm(ctx))
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}

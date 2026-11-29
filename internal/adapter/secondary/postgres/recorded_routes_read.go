@@ -36,13 +36,13 @@ const routeAnchorData = `
 			FROM recorded_route_matches m
 			JOIN recorded_route_tracks t ON t.activity_id = m.activity_id
 			JOIN activities a ON a.id = m.activity_id ` + currentRouteSource + `
-			WHERE m.route_id = rr.id AND ` + visibleRouteRideSQL + `
+			WHERE m.route_id = rr.id AND a.type = rr.activity_type AND ` + visibleRouteRideSQL + `
 			ORDER BY m.overlap DESC, a.start_time, m.activity_id
 			LIMIT 1
 		)
 	END
 	JOIN activities a ON a.id = t.activity_id ` + currentRouteSource + `
-	WHERE rr.anchor_id IS NOT NULL AND ` + visibleRouteRideSQL
+	WHERE rr.anchor_id IS NOT NULL AND a.type = rr.activity_type AND rr.activity_type = $13 AND ` + visibleRouteRideSQL
 
 const routeRideData = `
 	SELECT m.route_id, a.id, a.user_id, a.title, a.start_time, a.timezone,
@@ -50,9 +50,10 @@ const routeRideData = `
 		CASE WHEN a.distance_m > 0 AND a.distance_m < 'Infinity'::float8 AND a.moving_duration_s > 0
 			THEN a.distance_m / a.moving_duration_s * 3.6 END AS speed_kmh
 	FROM recorded_route_matches m
+	JOIN recorded_routes route ON route.id = m.route_id
 	JOIN recorded_route_tracks t ON t.activity_id = m.activity_id
 	JOIN activities a ON a.id = m.activity_id ` + currentRouteSource + `
-	WHERE ` + visibleRouteRideSQL
+	WHERE a.type = route.activity_type AND ` + visibleRouteRideSQL
 
 const routeRiderData = `
 	SELECT rides.route_id, u.id, u.username::text AS username, u.display_name,
@@ -73,8 +74,8 @@ func (r *RecordedRouteRepo) List(ctx context.Context, viewer domain.UserID, q po
 const routeSummariesSQL = `
 		WITH anchors AS (` + routeAnchorData + ` AND ($9::uuid IS NULL OR rr.id = $9)
 		), named AS (
-			SELECT anchors.*, COALESCE(place, 'Cycling') ||
-				CASE kind WHEN 'loop' THEN ' Loop' WHEN 'out_and_back' THEN ' Out & Back' ELSE ' Ride' END ||
+			SELECT anchors.*, COALESCE(place, CASE WHEN $13 = 'run' THEN 'Running' ELSE 'Cycling' END) ||
+				CASE kind WHEN 'loop' THEN ' Loop' WHEN 'out_and_back' THEN ' Out & Back' ELSE CASE WHEN $13 = 'run' THEN ' Run' ELSE ' Ride' END END ||
 				CASE WHEN place IS NULL THEN ' · ' || round(distance_m / 1000)::text || ' km' ELSE '' END AS name
 			FROM anchors
 			WHERE ($4 = '' OR kind = $4) AND ($5::float8 = 0 OR distance_m >= $5)
@@ -124,7 +125,7 @@ func (r *RecordedRouteRepo) summaries(ctx context.Context, viewer domain.UserID,
 	// Only the selected page loads geometry. Route statistics use indexed
 	// membership and current activity summaries, without reading raw GPS.
 	rows, err := dbtx(ctx, r.pool).Query(ctx, routeSummariesSQL, viewer.UUID(), q.Rider, q.Search, string(q.Kind), q.MinDistanceM, q.MaxDistanceM,
-		q.Unridden, q.Sort, nullableRecordedRoute(id), q.Limit, q.Offset, q.Map)
+		q.Unridden, q.Sort, nullableRecordedRoute(id), q.Limit, q.Offset, q.Map, string(port.SportOrCycling(ctx)))
 	if err != nil {
 		return port.RecordedRouteListing{}, fmt.Errorf("query recorded routes: %w", err)
 	}

@@ -2,8 +2,15 @@
 	import '../app.css';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { afterNavigate, goto } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { APP_NAME } from '$app/env/public';
+	import {
+		rememberSport,
+		rememberSportPage,
+		sportHref,
+		sportOf,
+		switchSportURL
+	} from '#lib/sport.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { setPrefs } from '#lib/prefs.svelte.js';
 	import LoadingBar from '#lib/components/LoadingBar.svelte';
@@ -14,6 +21,33 @@
 
 	let { children, data } = $props();
 	let offline = $state(false);
+	const sport = $derived(sportOf(page.url));
+	const running = $derived(sport === 'run');
+	const planner = $derived(running ? '/routes/running' : '/routes/waasland');
+	const alternateSport = $derived(running ? 'ride' : 'run');
+	const runnerLabel = $derived(running ? m.sport_runners() : m.friends_title());
+
+	$effect(() => {
+		document.documentElement.dataset.sport = sport;
+	});
+
+	beforeNavigate(({ to, from, type, cancel }) => {
+		if (!to || !from || !to.route.id || to.url.origin !== from.url.origin) return;
+		if (to.url.searchParams.has('sport') && sportOf(to.url) !== sportOf(from.url)) {
+			if (type !== 'popstate') {
+				cancel();
+				window.location.assign(to.url.href);
+			}
+			return;
+		}
+		if (type !== 'link' && type !== 'goto') return;
+		const target = to.url.pathname + to.url.search + to.url.hash;
+		const scoped = sportHref(target, sportOf(from.url));
+		if (scoped !== target) {
+			cancel();
+			void goto(scoped);
+		}
+	});
 
 	function checkConnectivity() {
 		offline = !navigator.onLine;
@@ -59,7 +93,7 @@
 	$effect(() => {
 		if (data.user) {
 			setPrefs({
-				units: data.user.units,
+				units: running ? 'metric' : data.user.units,
 				dateFormat: data.user.dateFormat
 			});
 		}
@@ -91,7 +125,7 @@
 				{ href: '/heatmap', label: m.member_heatmap(), icon: 'heatmap' },
 				{ href: '/segments', label: m.nav_segments(), icon: 'segments' },
 				{ href: '/explore/routes', label: m.routes_title(), icon: 'routes' },
-				{ href: '/routes/waasland', label: m.nav_route_planner(), icon: 'planner' }
+				{ href: planner, label: m.nav_route_planner(), icon: 'planner' }
 			]
 		},
 		{
@@ -105,7 +139,7 @@
 		{
 			title: m.nav_social(),
 			items: [
-				{ href: '/riders', label: m.friends_title(), icon: 'friends' },
+				{ href: '/riders', label: runnerLabel, icon: 'friends' },
 				{ href: '/head-to-head', label: m.comparison_title(), icon: 'swap' }
 			]
 		},
@@ -139,7 +173,7 @@
 		{
 			label: m.nav_explore(),
 			icon: 'compass',
-			pages: ['/heatmap', '/segments', '/explore/routes', '/routes/waasland']
+			pages: ['/heatmap', '/segments', '/explore/routes', planner]
 		},
 		{ label: m.nav_insights(), icon: 'stats', pages: ['/stats', '/analysis', '/records'] },
 		{ label: m.nav_social(), icon: 'friends', pages: ['/riders', '/head-to-head'] }
@@ -148,11 +182,11 @@
 		'/heatmap': m.member_heatmap(),
 		'/segments': m.nav_segments(),
 		'/explore/routes': m.routes_title(),
-		'/routes/waasland': m.nav_route_planner(),
+		[planner]: m.nav_route_planner(),
 		'/stats': m.nav_stats(),
 		'/analysis': m.nav_analysis(),
 		'/records': m.member_records(),
-		'/riders': m.friends_title(),
+		'/riders': runnerLabel,
 		'/head-to-head': m.comparison_title()
 	});
 	const profileItems = $derived([
@@ -174,10 +208,12 @@
 	const destination = $derived(destinations.find((item) => item.pages.some(isActive)));
 
 	let lastSubsection = $state<Record<string, string>>({});
-	let profileMenu = $state<HTMLElement>();
 	let brokenAvatar = $state('');
-	afterNavigate(() => {
-		profileMenu?.hidePopover?.();
+	afterNavigate(({ to }) => {
+		if (to) rememberSportPage(to.url);
+		for (const id of ['desktop-profile', 'mobile-profile']) {
+			document.getElementById(id)?.hidePopover?.();
+		}
 		const section = destination;
 		const path = section?.pages.find(isActive);
 		if (section && path && path in subsectionLabels) {
@@ -191,7 +227,7 @@
 				viewing: viewedMember.username,
 				second: viewedMember.username
 			});
-			return href + '?' + query;
+			return sportHref(href + '?' + query, sport);
 		}
 		if (
 			![
@@ -206,7 +242,7 @@
 				'/riders'
 			].includes(href)
 		)
-			return href;
+			return sportHref(href, sport);
 		return memberURL(href, viewedMember);
 	}
 
@@ -223,8 +259,12 @@
 
 {#snippet brand()}
 	<a href={subsectionURL('/')} class="app-brand">
-		<BrandMark />
-		<span>{APP_NAME}</span>
+		{#if running}
+			<Icon name="running" size={25} />
+		{:else}
+			<BrandMark />
+		{/if}
+		<span>{running ? m.sport_run() : APP_NAME}</span>
 	</a>
 {/snippet}
 
@@ -294,6 +334,74 @@
 	</div>
 {/snippet}
 
+{#snippet accountMenu(id: string, user: NonNullable<typeof data.user>)}
+	<button
+		type="button"
+		class="grid size-11 shrink-0 place-items-center rounded-full"
+		popovertarget={id}
+		aria-label={m.nav_profile()}
+	>
+		<span
+			class="grid size-8 place-items-center overflow-hidden rounded-full bg-accent-500/12 text-xs font-bold text-accent-300 ring-1 ring-accent-500/20"
+			aria-hidden="true"
+		>
+			{#if user.avatarUrl && brokenAvatar !== user.avatarUrl}
+				<img
+					src={user.avatarUrl}
+					alt=""
+					class="size-full object-cover"
+					referrerpolicy="no-referrer"
+					onerror={() => (brokenAvatar = data.user?.avatarUrl ?? '')}
+				/>
+			{:else}
+				{initials}
+			{/if}
+		</span>
+	</button>
+	<div
+		{id}
+		popover="auto"
+		class="mobile-profile rounded-2xl border border-zinc-800 bg-zinc-900 p-1.5 shadow-xl"
+	>
+		<div class="border-b border-zinc-800 px-3 py-2.5">
+			<p class="truncate text-sm font-semibold">
+				{user.displayName || user.username}
+			</p>
+			<p class="truncate text-xs text-quiet">@{user.username}</p>
+		</div>
+		<nav aria-label={m.nav_profile()} class="mt-1">
+			<a
+				href={switchSportURL(alternateSport)}
+				data-sveltekit-reload
+				onclick={() => rememberSport(alternateSport)}
+				class="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm text-accent-300 hover:bg-zinc-800/60"
+			>
+				<Icon name={running ? 'gear' : 'running'} size={18} />
+				{running ? m.sport_cycling() : m.sport_run()}
+			</a>
+			{#each profileItems as item (item.href)}
+				<a
+					href={sportHref(item.href, sport)}
+					aria-current={isActive(item.href) ? 'page' : undefined}
+					class="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm text-zinc-300 hover:bg-zinc-800/60 aria-[current=page]:bg-accent-500/10 aria-[current=page]:text-accent-300"
+				>
+					<Icon name={item.icon} size={18} />
+					{item.label}
+				</a>
+			{/each}
+		</nav>
+		<form method="POST" action="/auth/logout" class="mt-1 border-t border-zinc-800 pt-1">
+			<button
+				type="submit"
+				class="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm text-zinc-300 hover:bg-zinc-800/60"
+			>
+				<Icon name="logout" size={18} />
+				{m.menu_logout()}
+			</button>
+		</form>
+	</div>
+{/snippet}
+
 <svelte:window onoffline={checkConnectivity} ononline={checkConnectivity} />
 <LoadingBar />
 
@@ -315,71 +423,16 @@
 
 	<div class="flex min-w-0 flex-1 flex-col">
 		{#if data.user}
-			{#if viewedMember}
-				<header class="hidden justify-end border-b border-zinc-800 px-6 py-1.5 md:flex">
-					{@render memberIndicator()}
-				</header>
-			{/if}
+			<header
+				class="hidden items-center justify-end gap-3 border-b border-zinc-800 px-6 py-1.5 md:flex"
+			>
+				{@render memberIndicator()}
+				{@render accountMenu('desktop-profile', data.user)}
+			</header>
 			<header class="mobile-topbar flex items-center justify-between gap-2 md:hidden">
 				{@render brand()}
 				{@render memberIndicator()}
-				<button
-					type="button"
-					class="grid size-11 shrink-0 place-items-center rounded-full"
-					popovertarget="mobile-profile"
-					aria-label={m.nav_profile()}
-				>
-					<span
-						class="grid size-8 place-items-center overflow-hidden rounded-full bg-accent-500/12 text-xs font-bold text-accent-300 ring-1 ring-accent-500/20"
-						aria-hidden="true"
-					>
-						{#if data.user.avatarUrl && brokenAvatar !== data.user.avatarUrl}
-							<img
-								src={data.user.avatarUrl}
-								alt=""
-								class="size-full object-cover"
-								referrerpolicy="no-referrer"
-								onerror={() => (brokenAvatar = data.user?.avatarUrl ?? '')}
-							/>
-						{:else}
-							{initials}
-						{/if}
-					</span>
-				</button>
-				<div
-					id="mobile-profile"
-					popover="auto"
-					bind:this={profileMenu}
-					class="mobile-profile rounded-2xl border border-zinc-800 bg-zinc-900 p-1.5 shadow-xl md:hidden"
-				>
-					<div class="border-b border-zinc-800 px-3 py-2.5">
-						<p class="truncate text-sm font-semibold">
-							{data.user.displayName || data.user.username}
-						</p>
-						<p class="truncate text-xs text-quiet">@{data.user.username}</p>
-					</div>
-					<nav aria-label={m.nav_profile()} class="mt-1">
-						{#each profileItems as item (item.href)}
-							<a
-								href={item.href}
-								aria-current={isActive(item.href) ? 'page' : undefined}
-								class="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm text-zinc-300 hover:bg-zinc-800/60 aria-[current=page]:bg-accent-500/10 aria-[current=page]:text-accent-300"
-							>
-								<Icon name={item.icon} size={18} />
-								{item.label}
-							</a>
-						{/each}
-					</nav>
-					<form method="POST" action="/auth/logout" class="mt-1 border-t border-zinc-800 pt-1">
-						<button
-							type="submit"
-							class="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm text-zinc-300 hover:bg-zinc-800/60"
-						>
-							<Icon name="logout" size={18} />
-							{m.menu_logout()}
-						</button>
-					</form>
-				</div>
+				{@render accountMenu('mobile-profile', data.user)}
 			</header>
 			{#if destination && destination.pages[0] in subsectionLabels && !isActive('/segment')}
 				<nav aria-label={destination.label} class="mobile-subnav md:hidden">

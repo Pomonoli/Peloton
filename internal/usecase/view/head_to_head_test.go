@@ -60,7 +60,7 @@ func TestCompareEveryStandardCyclingRecord(t *testing.T) {
 			t.Fatalf("%s window count differs by %d", metric, remainder)
 		}
 	}
-	rows, score := compareRecords(you, records)
+	rows, score := compareRecords(you, records, domain.ActivityTypeRide)
 	if len(rows) != 21 || score != (ComparisonScore{Wins: 5, Losses: 12}) {
 		t.Fatalf("rows %d, score %+v", len(rows), score)
 	}
@@ -97,7 +97,7 @@ func TestCompareRecordsMissingAndExactMatching(t *testing.T) {
 		{UserID: them, Bucket: oneSided, Effort: effort},
 		{UserID: you, Bucket: custom, Effort: effort},
 		{UserID: them, Bucket: custom, Effort: effort},
-	})
+	}, domain.ActivityTypeRide)
 	if score != (ComparisonScore{Ties: 1}) {
 		t.Fatalf("score = %+v", score)
 	}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { activeSport } from '#lib/sport.js';
 	import { memberURL } from '#lib/member.js';
 	import { invalidateAll } from '$app/navigation';
 	import { m } from '#lib/paraglide/messages.js';
@@ -89,7 +90,7 @@
 		weightKg?: number | undefined;
 	};
 	const emptyForm = (): GearForm => ({
-		kind: 'bike',
+		kind: activeSport() === 'run' ? 'shoe' : 'bike',
 		name: '',
 		brand: '',
 		model: '',
@@ -194,7 +195,9 @@
 					>{m.gear_field_kind()}</label
 				>
 				<select id="g-kind" bind:value={form.kind} class={field}>
-					{#each GEAR_KINDS as k (k)}<option value={k}>{gearKindLabel(k)}</option>{/each}
+					{#each GEAR_KINDS.filter((kind) => kind !== (activeSport() === 'run' ? 'bike' : 'shoe')) as k (k)}<option
+							value={k}>{gearKindLabel(k)}</option
+						>{/each}
 				</select>
 			</div>
 			<div>

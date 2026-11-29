@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { activeSport } from '#lib/sport.js';
+	const running = activeSport() === 'run';
 	import { memberURL } from '#lib/member.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import AnalysisChart from './AnalysisChart.svelte';
@@ -39,7 +41,10 @@
 	const coverage = $derived(
 		analysis && [
 			{ label: m.analysis_stress_imported(), count: analysis.coverage.imported },
-			{ label: m.analysis_stress_sensor(), count: analysis.coverage.sensor_estimate },
+			{
+				label: running ? m.sport_hr_estimate() : m.analysis_stress_sensor(),
+				count: analysis.coverage.sensor_estimate
+			},
 			{ label: m.analysis_stress_duration(), count: analysis.coverage.duration_estimate },
 			{ label: m.analysis_stress_missing(), count: analysis.coverage.missing }
 		]

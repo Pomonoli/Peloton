@@ -68,9 +68,9 @@ func TestPersonalAPIContract(t *testing.T) {
 			return response(http.StatusOK, `{"displayName":"fixture-owner","measurementSystem":"metric"}`), nil
 		case searchPath:
 			q := r.URL.Query()
-			if q.Get("start") != "10" || q.Get("limit") != "10" || q.Get("activityType") != "cycling" || q.Get("excludeChildren") != "false" ||
+			if q.Get("start") != "10" || q.Get("limit") != "10" || q.Has("activityType") || q.Get("excludeChildren") != "false" ||
 				q.Get("startDate") != "2026-11-08" || q.Get("endDate") != "2026-11-22" {
-				t.Fatalf("invalid cycling search %v", q)
+				t.Fatalf("invalid activity search %v", q)
 			}
 			return response(http.StatusOK, `[{"activityId":90300000001,"activityName":"Gravel ride","startTimeGMT":"2026-11-20 12:34:56.125",
 				"activityType":{"typeKey":"gravel_cycling"},"duration":1800,"elapsedDuration":1900,"movingDuration":1750,

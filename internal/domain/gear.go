@@ -248,3 +248,9 @@ func ResolveGear(
 	}
 	return resolved[w.ID], w.ID, true
 }
+
+// SupportsActivity prevents shoes and bicycles from receiving mileage from
+// the other Peloton sport. Other equipment can be used in either environment.
+func (k GearKind) SupportsActivity(activityType ActivityType) bool {
+	return (k != GearKindBike || activityType != ActivityTypeRun) && (k != GearKindShoe || activityType != ActivityTypeRide)
+}

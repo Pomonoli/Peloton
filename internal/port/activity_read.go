@@ -32,3 +32,23 @@ func IsCommunityActivityRead(ctx context.Context) bool {
 	memberRead, _ := ctx.Value(communityActivityReadKey{}).(bool)
 	return memberRead
 }
+
+type sportKey struct{}
+
+// WithSport scopes sport-specific reads to a Peloton environment. Legacy
+// callers may omit it where the contract exposes arbitrary activity types.
+func WithSport(ctx context.Context, sport domain.ActivityType) context.Context {
+	return context.WithValue(ctx, sportKey{}, sport)
+}
+
+func Sport(ctx context.Context) domain.ActivityType {
+	sport, _ := ctx.Value(sportKey{}).(domain.ActivityType)
+	return sport
+}
+
+func SportOrCycling(ctx context.Context) domain.ActivityType {
+	if Sport(ctx) == domain.ActivityTypeRun {
+		return domain.ActivityTypeRun
+	}
+	return domain.ActivityTypeRide
+}

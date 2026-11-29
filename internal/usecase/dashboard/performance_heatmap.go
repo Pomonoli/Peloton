@@ -46,7 +46,8 @@ func (m *PerformanceMaps) Get(ctx context.Context, viewer domain.UserID, members
 	if viewport.Level < heatmap.Overview || viewport.Level > heatmap.Detail || !heatmapBoundsValid(viewport.Bounds) {
 		return PerformanceMap{}, port.NewActionError(port.ActionErrorInvalid, "Invalid heatmap viewport")
 	}
-	filter.Type = string(domain.ActivityTypeRide)
+	ctx = port.WithSport(ctx, port.SportOrCycling(ctx))
+	filter.Type = string(port.Sport(ctx))
 	rides := make([][]port.HeatmapActivity, len(members))
 	out, incomplete, err := m.readHeatmapRides(ctx, viewer, members, filter, rides)
 	if err != nil {
@@ -167,7 +168,8 @@ func (m *PerformanceMaps) Discover(ctx context.Context, viewer domain.UserID, me
 	if !cell.Key.Valid(cell.Level) {
 		return out, port.NewActionError(port.ActionErrorInvalid, "Invalid heatmap cell")
 	}
-	filter.Type = string(domain.ActivityTypeRide)
+	ctx = port.WithSport(ctx, port.SportOrCycling(ctx))
+	filter.Type = string(port.Sport(ctx))
 	var ids []domain.ActivityID
 	for _, member := range members {
 		read := port.WithActivityReadViewer(ctx, viewer == member)
@@ -204,7 +206,7 @@ func (m *PerformanceMaps) Track(ctx context.Context, viewer domain.UserID, id do
 		return nil, err
 	}
 	access, visible := m.Visibility.ResolveCycling(ctx, activity, viewer)
-	if !visible || activity.Type != domain.ActivityTypeRide || activity.PrimaryStreamSourceID == nil {
+	if !visible || activity.Type != port.SportOrCycling(ctx) || activity.PrimaryStreamSourceID == nil {
 		return nil, domain.ErrNotFound
 	}
 	source, err := m.activities.GetSource(ctx, *activity.PrimaryStreamSourceID)
@@ -219,7 +221,7 @@ func (m *PerformanceMaps) Track(ctx context.Context, viewer domain.UserID, id do
 	if err != nil {
 		return nil, err
 	}
-	track, _ := domain.CyclingGPSTrack(samples)
+	track, _ := domain.SportGPSTrack(samples, activity.Type)
 	// Check privacy again after simplification, which can cut across a zone
 	// even when every leg of the recorded track was outside it.
 	return track.Mask(access.Zones).MapGeometry().Mask(access.Zones), nil
@@ -293,7 +295,7 @@ func (m *PerformanceMaps) cacheHeatmapRide(ctx context.Context, ride port.Heatma
 			fillHeatmapSensors(primary, sensors)
 		}
 	}
-	if err := m.repo.SaveHeatmapBins(ctx, ride, heatmap.Aggregate(primary)); err != nil {
+	if err := m.repo.SaveHeatmapBins(ctx, ride, heatmap.AggregateSport(primary, port.SportOrCycling(ctx))); err != nil {
 		return fmt.Errorf("cache heatmap track: %w", err)
 	}
 	return nil

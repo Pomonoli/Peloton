@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { activeSport } from '#lib/sport.js';
 	import { onDestroy } from 'svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { formatDate, formatSpeedKmh, intlLocale } from '#lib/format.js';
@@ -102,7 +103,10 @@
 		{@render metric(m.routes_route_type(), routeKind(route.type), false)}
 		{@render metric(m.routes_total_rides(), String(route.rides))}
 		{@render metric(m.routes_riders(), String(route.rider_count))}
-		{@render metric(m.routes_best_speed(), formatSpeedKmh(route.best_speed_kmh))}
+		{@render metric(
+			activeSport() === 'run' ? m.sport_best_pace() : m.routes_best_speed(),
+			formatSpeedKmh(route.best_speed_kmh)
+		)}
 	</dl>
 
 	{#if profile.length}
@@ -135,7 +139,7 @@
 		<table class="data-table w-full text-xs sm:text-sm">
 			<thead class="border-b border-zinc-800 text-quiet">
 				<tr>
-					{#each [['rider', m.routes_rider()], ['rides', m.routes_rides()], ['speed', m.routes_best_speed()]] as [key, label], index (key)}
+					{#each [['rider', m.routes_rider()], ['rides', m.routes_rides()], ['speed', activeSport() === 'run' ? m.sport_best_pace() : m.routes_best_speed()]] as [key, label], index (key)}
 						<th
 							scope="col"
 							class={index === 0 ? 'name-cell text-left' : 'text-right'}

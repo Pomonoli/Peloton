@@ -24,7 +24,7 @@ func (uc *ComputeBestEffortsForSource) computeCycling(
 		origin = firstRecordingTime(samples)
 	}
 	validated := domain.ValidateCyclingStream(samples)
-	e := cyclingEffortInput{act: act, src: src, windows: windows, now: now, origin: origin}
+	e := effortInput{act: act, src: src, windows: windows, now: now, origin: origin}
 	best := make([]domain.BestEffort, len(windows))
 	verified := make([]domain.BestEffort, len(windows))
 	validated.Sections(func(start, end int) {
@@ -33,7 +33,7 @@ func (uc *ComputeBestEffortsForSource) computeCycling(
 		uc.cyclingSectionEfforts(e, section[0].Timestamp, points, nil, best)
 		uc.cyclingVerifiedEfforts(e, section, legs, points, verified)
 	})
-	uc.cyclingSensorEfforts(e, samples, best)
+	uc.timedEfforts(e, samples, best)
 	var out []domain.BestEffort
 	for _, effort := range append(best, verified...) {
 		if effort.WindowValue > 0 {
@@ -43,14 +43,14 @@ func (uc *ComputeBestEffortsForSource) computeCycling(
 	return out
 }
 
-type cyclingEffortInput struct {
+type effortInput struct {
 	act         domain.Activity
 	src         domain.ActivitySource
 	windows     []windowSpec
 	now, origin time.Time
 }
 
-func (uc *ComputeBestEffortsForSource) cyclingSectionEfforts(e cyclingEffortInput, start time.Time, points []cyclingPoint, profile *downhillProfile, best []domain.BestEffort) {
+func (uc *ComputeBestEffortsForSource) cyclingSectionEfforts(e effortInput, start time.Time, points []cyclingPoint, profile *downhillProfile, best []domain.BestEffort) {
 	moving := movingTimePoints(points)
 	var movingProfile *downhillProfile
 	if profile != nil {
@@ -62,15 +62,15 @@ func (uc *ComputeBestEffortsForSource) cyclingSectionEfforts(e cyclingEffortInpu
 		var effort domain.BestEffort
 		var ok bool
 		if w.Kind == domain.BestEffortWindowDistance {
-			effort, ok = uc.cyclingMotionEffort(e.act, e.src, start, moving, w, e.now, movingProfile)
+			effort, ok = uc.recordingMotionEffort(e.act, e.src, start, moving, w, e.now, movingProfile)
 			if ok {
 				offset := elapsedTimeAt(points, moving, effort.Timestamp.Sub(start).Seconds())
 				effort.Timestamp = start.Add(time.Duration(offset * float64(time.Second)))
 			}
 		} else {
-			effort, ok = uc.cyclingMotionEffort(e.act, e.src, start, points, w, e.now, profile)
+			effort, ok = uc.recordingMotionEffort(e.act, e.src, start, points, w, e.now, profile)
 		}
-		if ok && betterCyclingEffort(effort, best[i]) {
+		if ok && betterMotionEffort(effort, best[i]) {
 			effort.DownhillExcluded = profile != nil
 			effort.StartOffset = int(effort.Timestamp.Sub(e.origin).Seconds())
 			best[i] = effort
@@ -106,7 +106,7 @@ func elapsedTimeAt(elapsed, moving []cyclingPoint, offset float64) float64 {
 	return interpolate(elapsed[next-1].seconds, elapsed[next].seconds, max(0, (offset-a)/(b-a)))
 }
 
-func (uc *ComputeBestEffortsForSource) cyclingVerifiedEfforts(e cyclingEffortInput, samples []domain.StreamSample, legs []domain.CyclingLeg, points []cyclingPoint, best []domain.BestEffort) {
+func (uc *ComputeBestEffortsForSource) cyclingVerifiedEfforts(e effortInput, samples []domain.StreamSample, legs []domain.MotionLeg, points []cyclingPoint, best []domain.BestEffort) {
 	for start := 0; start < len(samples); {
 		for start < len(samples) && !verifiedElevation(samples[start]) {
 			start++
@@ -130,7 +130,7 @@ func (uc *ComputeBestEffortsForSource) cyclingVerifiedEfforts(e cyclingEffortInp
 	}
 }
 
-func (uc *ComputeBestEffortsForSource) cyclingSensorEfforts(e cyclingEffortInput, samples []domain.StreamSample, best []domain.BestEffort) {
+func (uc *ComputeBestEffortsForSource) timedEfforts(e effortInput, samples []domain.StreamSample, best []domain.BestEffort) {
 	for i, w := range e.windows {
 		if w.Kind != domain.BestEffortWindowDuration || w.Metric == domain.BestEffortMetricSpeed {
 			continue
@@ -142,7 +142,7 @@ func (uc *ComputeBestEffortsForSource) cyclingSensorEfforts(e cyclingEffortInput
 	}
 }
 
-func motionPoints(legs []domain.CyclingLeg) []cyclingPoint {
+func motionPoints(legs []domain.MotionLeg) []cyclingPoint {
 	points := make([]cyclingPoint, len(legs))
 	for i := 1; i < len(legs); i++ {
 		leg := legs[i]
@@ -151,7 +151,7 @@ func motionPoints(legs []domain.CyclingLeg) []cyclingPoint {
 	return points
 }
 
-func betterCyclingEffort(candidate, current domain.BestEffort) bool {
+func betterMotionEffort(candidate, current domain.BestEffort) bool {
 	if current.WindowValue == 0 {
 		return true
 	}
@@ -161,7 +161,7 @@ func betterCyclingEffort(candidate, current domain.BestEffort) bool {
 	return candidate.AchievedValue > current.AchievedValue
 }
 
-func (uc *ComputeBestEffortsForSource) cyclingMotionEffort(
+func (uc *ComputeBestEffortsForSource) recordingMotionEffort(
 	act domain.Activity, src domain.ActivitySource, start time.Time, points []cyclingPoint, w windowSpec, now time.Time, profile *downhillProfile,
 ) (domain.BestEffort, bool) {
 	byDistance := w.Kind == domain.BestEffortWindowDistance && w.Metric == domain.BestEffortMetricPace
@@ -170,7 +170,7 @@ func (uc *ComputeBestEffortsForSource) cyclingMotionEffort(
 	}
 	var offset, elapsed, distance float64
 	if profile == nil {
-		offset, elapsed, distance = fastestCyclingWindow(points, float64(w.Value), byDistance)
+		offset, elapsed, distance = fastestCyclingWindow(points, distanceWindowMetres(act.Type, w.Value), byDistance)
 	} else {
 		offset, elapsed, distance = profile.fastestWindow(float64(w.Value), byDistance)
 	}

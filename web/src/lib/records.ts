@@ -1,4 +1,5 @@
 import { formatDuration, intlLocale } from '#lib/format.js';
+import { formatPace, sportHref } from '#lib/sport.js';
 import { m } from '#lib/paraglide/messages.js';
 
 export type RecordBucket = {
@@ -24,12 +25,12 @@ export type CommunityRecord = RecordBucket & {
 };
 
 export function recordPath(bucket: RecordBucket) {
-	return (
+	const route =
 		'/records/leaderboards/' +
 		[bucket.activity_type, bucket.metric, bucket.window_kind, bucket.window_value]
 			.map(encodeURIComponent)
-			.join('/')
-	);
+			.join('/');
+	return sportHref(route, bucket.activity_type === 'run' ? 'run' : 'ride');
 }
 
 export function recordWindow(kind: string, value: number): string {
@@ -76,9 +77,28 @@ export function isCyclingDistanceRecord({
 	return activity_type === 'ride' && metric === 'pace' && window_kind === 'distance';
 }
 
+const runningDistanceNames = new Map<number, () => string>([
+	[1609, m.sport_record_mile],
+	[21097, m.sport_record_half],
+	[42195, m.sport_record_marathon]
+]);
+const exactRunningMetres = new Map([
+	[1609, 1609.344],
+	[21097, 21097.5]
+]);
+
+function isRunningDistance(bucket: RecordBucket) {
+	return (
+		bucket.activity_type === 'run' && bucket.metric === 'pace' && bucket.window_kind === 'distance'
+	);
+}
+
 export function recordLabel(bucket: RecordBucket, measured = true): string {
-	const window = recordWindow(bucket.window_kind, bucket.window_value);
-	return isCyclingDistanceRecord(bucket)
+	const named = isRunningDistance(bucket)
+		? runningDistanceNames.get(bucket.window_value)?.()
+		: undefined;
+	const window = named ?? recordWindow(bucket.window_kind, bucket.window_value);
+	return isCyclingDistanceRecord(bucket) || isRunningDistance(bucket)
 		? m.record_fastest_distance({ distance: window })
 		: `${recordMetric(bucket.metric, measured)} · ${window}`;
 }
@@ -102,6 +122,13 @@ export function recordValue(bucket: RecordBucket, value: number): string {
 			? `${formatDuration((value * window_value) / 1000)} · ${recordSpeed(3600 / value)}`
 			: m.placeholder_dash();
 	}
+	if (isRunningDistance(bucket)) {
+		if (!(value > 0 && window_value > 0) || !Number.isFinite(window_value))
+			return m.placeholder_dash();
+		const distance = exactRunningMetres.get(window_value) ?? window_value;
+		return `${formatDuration((value * distance) / 1000)} · ${formatPace(1000 / value)}`;
+	}
+	if (bucket.activity_type === 'run' && metric === 'speed') return formatPace(value);
 	switch (metric) {
 		case 'pace': {
 			const seconds = Math.round(value);

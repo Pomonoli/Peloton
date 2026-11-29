@@ -16,17 +16,25 @@ func applyFITSession(p *cairnv1.ActivitySourcePayload, session *fit.SessionMsg) 
 	case fit.SubSportSpin, fit.SubSportIndoorCycling:
 		p.Type, p.Discipline = cairnv1.ActivityType_ACTIVITY_TYPE_RIDE, cairnv1.Discipline_DISCIPLINE_RIDE_ROAD
 	case fit.SubSportVirtualActivity:
-		p.IsVirtual = p.Type == cairnv1.ActivityType_ACTIVITY_TYPE_RIDE
+		p.IsVirtual = p.Type == cairnv1.ActivityType_ACTIVITY_TYPE_RIDE || p.Type == cairnv1.ActivityType_ACTIVITY_TYPE_RUN
 	}
 	if p.Type == cairnv1.ActivityType_ACTIVITY_TYPE_RIDE {
 		applyFITCyclingDiscipline(p, session.SubSport)
 		p.IsEbike = p.IsEbike || session.Sport == fit.SportEBiking
 	}
 
+	speedLimit := domain.CyclingMaxSpeedMps
+	cadenceFactor := int32(1)
+	if p.Type == cairnv1.ActivityType_ACTIVITY_TYPE_RUN {
+		applyFITRunningDiscipline(p, session.SubSport)
+		speedLimit = domain.RunningMaxSpeedMps
+		cadenceFactor = 2 // FIT running cadence is measured in strides, one per foot cycle.
+	}
+
 	s := p.Summary
 	setFITFloat(&s.DistanceM, session.GetTotalDistanceScaled(), 0, math.MaxFloat64)
-	setFITFloat(&s.MaxSpeedMps, session.GetMaxSpeedScaled(), 0, domain.CyclingMaxSpeedMps)
-	setFITFloat(&s.MaxSpeedMps, session.GetEnhancedMaxSpeedScaled(), 0, domain.CyclingMaxSpeedMps)
+	setFITFloat(&s.MaxSpeedMps, session.GetMaxSpeedScaled(), 0, speedLimit)
+	setFITFloat(&s.MaxSpeedMps, session.GetEnhancedMaxSpeedScaled(), 0, speedLimit)
 	setFITFloat(&s.MinElevationM, session.GetMinAltitudeScaled(), -450, 9000)
 	setFITFloat(&s.MinElevationM, session.GetEnhancedMinAltitudeScaled(), -450, 9000)
 	setFITFloat(&s.MaxElevationM, session.GetMaxAltitudeScaled(), -450, 9000)
@@ -42,10 +50,10 @@ func applyFITSession(p *cairnv1.ActivitySourcePayload, session *fit.SessionMsg) 
 		s.MaxHeartRateBpm = new(int32(session.MaxHeartRate))
 	}
 	if session.AvgCadence != math.MaxUint8 {
-		s.AvgCadence = new(int32(session.AvgCadence))
+		s.AvgCadence = new(cadenceFactor * int32(session.AvgCadence))
 	}
 	if session.MaxCadence != math.MaxUint8 {
-		s.MaxCadence = new(int32(session.MaxCadence))
+		s.MaxCadence = new(cadenceFactor * int32(session.MaxCadence))
 	}
 	setFITWhole(&s.AvgPowerW, session.AvgPower)
 	setFITWhole(&s.MaxPowerW, session.MaxPower)
@@ -87,5 +95,17 @@ func fitWholeFloat(value uint16) float64 {
 func setFITWhole(field **int32, value uint16) {
 	if value != math.MaxUint16 {
 		*field = new(int32(value))
+	}
+}
+
+func applyFITRunningDiscipline(p *cairnv1.ActivitySourcePayload, sport fit.SubSport) {
+	switch sport {
+	case fit.SubSportTrail:
+		p.Discipline = cairnv1.Discipline_DISCIPLINE_RUN_TRAIL
+	case fit.SubSportTrack:
+		p.Discipline = cairnv1.Discipline_DISCIPLINE_RUN_TRACK
+	case fit.SubSportTreadmill, fit.SubSportIndoorRunning:
+		p.Discipline = cairnv1.Discipline_DISCIPLINE_UNSPECIFIED
+		p.CustomSubtype = "treadmill"
 	}
 }

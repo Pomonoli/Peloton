@@ -96,7 +96,7 @@ func (i *Imports) Manual(ctx context.Context, in port.ManualActivity, gearID *do
 		if i.Gear == nil {
 			return port.UploadResult{}, port.NewActionError(port.ActionErrorInvalid, "invalid gear_id")
 		}
-		if _, err := i.Gear.Get(ctx, in.UserID, *gearID); err != nil {
+		if gear, err := i.Gear.Get(ctx, in.UserID, *gearID); err != nil || !gear.Kind.SupportsActivity(domain.ActivityType(in.Type)) {
 			return port.UploadResult{}, port.NewActionError(port.ActionErrorInvalid, "gear not found")
 		}
 	}

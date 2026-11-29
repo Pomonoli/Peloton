@@ -189,7 +189,7 @@ var catalogNameEscape = strings.NewReplacer("~", "~~", "%", "~%", "_", "~_")
 
 func (r *SegmentRepo) ListCatalogSegments(ctx context.Context, q domain.CatalogSegmentQuery) ([]domain.CatalogSegment, error) {
 	args := []any{userIDParam(q.Member), q.Limit, q.Offset, q.AttemptsFor.UUID()}
-	where := ""
+	where := sportReadSQL(ctx, "s.activity_type")
 	if q.Name != "" {
 		args = append(args, "%"+catalogNameEscape.Replace(q.Name)+"%")
 		where += fmt.Sprintf(" AND s.name ILIKE $%d ESCAPE '~'", len(args))

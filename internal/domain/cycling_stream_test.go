@@ -144,10 +144,10 @@ func TestCyclingActivityDistanceFallbacks(t *testing.T) {
 			t.Fatalf("broken recording distance = %v, want 100", Deref(got))
 		}
 	}
-	if got := CyclingActivityDistance(nil, CyclingStream{}, new(340.0)); Deref(got) != 340 {
+	if got := CyclingActivityDistance(nil, MotionStream{}, new(340.0)); Deref(got) != 340 {
 		t.Fatalf("summary-only distance = %v, want 340", Deref(got))
 	}
-	if got := CyclingActivityDistance(nil, CyclingStream{}, new(math.Inf(1))); got != nil {
+	if got := CyclingActivityDistance(nil, MotionStream{}, new(math.Inf(1))); got != nil {
 		t.Fatalf("invalid summary-only distance = %v, want nil", *got)
 	}
 }

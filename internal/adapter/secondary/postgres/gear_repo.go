@@ -28,7 +28,7 @@ const gearIdentityColumns = `
 	purchase_date, weight_kg, retired, retired_at, `
 
 func gearReadFrom(ctx context.Context) string {
-	if !port.IsCommunityActivityRead(ctx) {
+	if !port.IsCommunityActivityRead(ctx) && port.Sport(ctx) == "" {
 		return gearIdentityColumns + "total_distance_m, total_moving_s, activity_count, created_at, updated_at FROM gear"
 	}
 	return gearIdentityColumns + `stats.distance_m, stats.moving_s, stats.n, created_at, updated_at FROM gear
@@ -36,7 +36,7 @@ func gearReadFrom(ctx context.Context) string {
 			SELECT COALESCE(sum(a.distance_m), 0) AS distance_m,
 			       COALESCE(sum(a.moving_duration_s), 0) AS moving_s, count(*) AS n
 			FROM activities a WHERE a.user_id = gear.user_id AND a.gear_id = gear.id
-			  AND a.deleted_at IS NULL` + communityReadSQL(ctx, "a.") + `
+			  AND a.deleted_at IS NULL` + communityReadSQL(ctx, "a.") + sportReadSQL(ctx, "a.type") + `
 		) stats`
 }
 
@@ -65,8 +65,9 @@ func (r *GearRepo) ListForUser(ctx context.Context, userID domain.UserID, includ
 	db := dbtx(ctx, r.pool)
 	rows, err := db.Query(ctx,
 		`SELECT `+gearReadFrom(ctx)+` WHERE user_id = $1 AND ($2 OR NOT retired)
+		  AND ($3 = '' OR $3 = 'ride' AND kind <> 'shoe' OR $3 = 'run' AND kind <> 'bike')
 		  ORDER BY retired, kind, lower(name), id`,
-		userID.UUID(), includeRetired)
+		userID.UUID(), includeRetired, string(port.Sport(ctx)))
 	if err != nil {
 		return nil, fmt.Errorf("list gear: %w", err)
 	}
@@ -479,12 +480,13 @@ func (r *GearRepo) recomputeTotals(ctx context.Context, userID domain.UserID, ge
 		   updated_at       = now()
 		 FROM gear g2
 		 LEFT JOIN (
-		   SELECT gear_id,
-		          sum(COALESCE(distance_m, 0))   AS distance_m,
+		   SELECT a.gear_id,
+		          sum(COALESCE(a.distance_m, 0))   AS distance_m,
 		          sum(moving_duration_s)         AS moving_s,
 		          count(*)                       AS n
-		     FROM activities
-		    WHERE user_id = $1 AND deleted_at IS NULL AND gear_id IS NOT NULL
+		     FROM activities a JOIN gear attached ON attached.id = a.gear_id AND attached.user_id = a.user_id
+		    WHERE a.user_id = $1 AND a.deleted_at IS NULL
+		      AND NOT (a.type = 'run' AND attached.kind = 'bike' OR a.type = 'ride' AND attached.kind = 'shoe')
 		      AND ($2::uuid IS NULL OR gear_id = $2)
 		    GROUP BY gear_id
 		 ) t ON t.gear_id = g2.id

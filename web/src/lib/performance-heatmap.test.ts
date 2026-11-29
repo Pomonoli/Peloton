@@ -1,5 +1,5 @@
 import type { Feature, LineString } from 'geojson';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
 	adaptiveHeatmapScale,
 	fixedHeatmapScale,
@@ -177,4 +177,21 @@ describe('visible heatmap features', () => {
 		};
 		expect(visibleHeatmapFeatures([across], viewport)).toEqual([across]);
 	});
+});
+
+it('labels running layers and uses the running pace range on the same map bins', () => {
+	vi.stubGlobal('window', { location: new URL('https://peloton.test/heatmap?sport=run') });
+	try {
+		expect(heatmapMetricLabel('speed')).toBe('Pace');
+		expect(heatmapMetricLabel('power')).toBe('Running power');
+		expect(heatmapMetricLabel('heart_rate')).toBe('Heart Rate');
+		expect(heatmapValue('speed', 12)).toBe('5:00 /km');
+		expect(heatmapValue('cadence', 164)).toBe('164 steps/min');
+		expect(heatmapValue('power', 0)).toBe('0 W');
+		const stops = adaptiveHeatmapScale('speed', [9, 10, 11, 12, 13]);
+		expect(thresholds(stops)).toEqual([9, 10, 11, 12, 13]);
+		expect(heatmapValue('speed', stops.at(-1)?.value)).toBe('4:37 /km');
+	} finally {
+		vi.unstubAllGlobals();
+	}
 });

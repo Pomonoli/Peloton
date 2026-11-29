@@ -158,6 +158,7 @@ func (uc *IngestActivityFromWorker) Execute(ctx context.Context, in IngestInput)
 			return !sample.Timestamp.IsZero()
 		})
 	}
+	keepMeasuredRunningPower(&in)
 	var result IngestResult
 	err := uc.tx.InTx(ctx, func(ctx context.Context) error {
 		if err := uc.prepareIngestWrite(ctx, in); err != nil {
@@ -200,6 +201,13 @@ func (uc *IngestActivityFromWorker) handleReimport(
 	}
 	updated := existing
 	updated.Parsed = in.Payload
+	if in.Provider == "upload" {
+		// A digest identifies the same bytes. Preserve the selected sport
+		// on a retry; edits use the canonical classification overlay.
+		if existing.Parsed.Type == domain.ActivityTypeRun || existing.Parsed.Type == domain.ActivityTypeRide {
+			updated.Parsed.Type, updated.Parsed.Discipline = existing.Parsed.Type, existing.Parsed.Discipline
+		}
+	}
 	if in.Stream == nil {
 		updated.Parsed.HasStream = existing.Parsed.HasStream
 	}
@@ -298,14 +306,8 @@ func (uc *IngestActivityFromWorker) handleCreateNew(
 	}
 	merged.ProviderRestricted = domain.ProviderDataRestricted(src.Provider)
 	merged.CreatedAt = uc.now()
-	if needsGPSMovingTime(&merged, src) {
-		applyGPSMovingTime(&merged, in.Stream)
-	}
-	if merged.Type == domain.ActivityTypeRide {
-		sanitizeCyclingMaxSpeed(&merged)
-		motion := domain.ValidateCyclingStream(in.Stream)
-		merged.Summary.DistanceM = domain.CyclingActivityDistance(in.Stream, motion, src.Parsed.Summary.DistanceM)
-		applyCyclingMaxSpeed(&merged, motion)
+	if err := initialMotionSummary(&merged, src, in.Stream); err != nil {
+		return err
 	}
 	merged.RecalculateAverageSpeed()
 	if err := uc.finishInitialMerge(ctx, &merged, src, resolver); err != nil {
@@ -475,4 +477,37 @@ func (uc *IngestActivityFromWorker) finishInitialMerge(ctx context.Context, merg
 		}
 	}
 	return nil
+}
+
+func initialMotionSummary(act *domain.Activity, source domain.ActivitySource, samples []domain.StreamSample) error {
+	if needsGPSMovingTime(act, source) {
+		applyGPSMovingTime(act, samples)
+	}
+	if act.Type == domain.ActivityTypeRide {
+		sanitizeCyclingMaxSpeed(act)
+		motion := domain.ValidateCyclingStream(samples)
+		act.Summary.DistanceM = domain.CyclingActivityDistance(samples, motion, source.Parsed.Summary.DistanceM)
+		applyValidatedMaxSpeed(act, motion)
+		return nil
+	}
+	return applyRunningSummary(func(domain.SourceID) ([]domain.StreamSample, error) { return samples, nil }, act, true)
+}
+
+// Retain the original recording while omitting known provider estimates
+// from the derived running power channel and summary.
+func keepMeasuredRunningPower(in *IngestInput) {
+	if in.Payload.Type != domain.ActivityTypeRun {
+		return
+	}
+	recorded := in.Payload.PowerRecorded
+	estimated := recorded != nil && !*recorded
+	if !estimated && (recorded != nil || in.Provider != "strava") {
+		return
+	}
+	summary := &in.Payload.Summary
+	summary.AvgPowerW, summary.MaxPowerW, summary.NormalizedPowerW = nil, nil, nil
+	in.Stream = slices.Clone(in.Stream)
+	for i := range in.Stream {
+		in.Stream[i].PowerW = nil
+	}
 }

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { activeSport } from '#lib/sport.js';
+	const running = activeSport() === 'run';
 	import MetricReadout from '#lib/components/MetricReadout.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import MetricStrip from '#lib/components/MetricStrip.svelte';
@@ -299,7 +301,7 @@
 
 	// Build chart series — only include channels that actually carry data
 	// for this activity. Shared with the full-screen streams subpage.
-	const series = $derived(buildSeries(stream));
+	const series = $derived(buildSeries(stream, a.type === 'run'));
 	let streamChartWidth = $state(0);
 	const stackStreams = $derived(series.length > 1 && streamChartWidth < 230 + series.length * 68);
 	const streamSyncKey = $derived(`activity-streams-${a.id}`);
@@ -324,14 +326,17 @@
 		};
 		push(m.ride_elapsed(), formatDuration(a.elapsedDurationS));
 		if (useSpeed) push(m.col_max_speed(), formatSpeed(s.maxSpeedMps));
+		else if (running) push(m.sport_best_pace(), formatPace(s.maxSpeedMps));
 		else push(m.col_average_speed(), formatSpeed(s.avgSpeedMps));
 		push('Avg HR', formatHeartRate(s.avgHeartRateBpm));
 		push('Max HR', formatHeartRate(s.maxHeartRateBpm));
 		push('Avg power', formatPower(s.avgPowerW));
 		push('Max power', formatPower(s.maxPowerW));
 		if (s.normalizedPowerW != null) push('NP', formatPower(s.normalizedPowerW));
-		if (s.avgCadence != null) push('Avg cadence', `${s.avgCadence}`);
-		if (s.maxCadence != null) push('Max cadence', `${s.maxCadence}`);
+		if (s.avgCadence != null)
+			push('Avg cadence', `${s.avgCadence}${running ? ' ' + m.sport_cadence_unit() : ''}`);
+		if (s.maxCadence != null)
+			push('Max cadence', `${s.maxCadence}${running ? ' ' + m.sport_cadence_unit() : ''}`);
 		if (s.caloriesKcal != null) push('Calories', `${s.caloriesKcal} kcal`);
 		if (s.elevationLossM != null) push('Descent', formatElevation(s.elevationLossM));
 		if (s.maxElevationM != null) push('Max elevation', formatElevation(s.maxElevationM));
@@ -868,7 +873,7 @@
 					<table class="data-table w-full text-sm">
 						<thead class="bg-panel text-xs uppercase tracking-wide text-zinc-500">
 							<tr>
-								{#each [{ column: 'segment_name', label: m.comparison_segment(), align: 'text-left' }, { column: 'segment_distance_m', label: m.col_distance() }, { column: 'elapsed_s', label: m.col_duration(), shortLabel: m.detail_label_time() }, { column: 'average_speed_kmh', label: m.segment_avg_speed(), shortLabel: m.segment_speed_column() }, ...(hasLocalKOM ? [{ column: 'local_kom_position', label: m.segment_local_kom() } as const] : []), { column: 'avg_heart_rate', label: m.col_avg_hr(), align: 'hidden md:table-cell text-right' }] satisfies { column: EffortColumn; label: string; shortLabel?: string; align?: string }[] as item (item.column)}
+								{#each [{ column: 'segment_name', label: m.comparison_segment(), align: 'text-left' }, { column: 'segment_distance_m', label: m.col_distance() }, { column: 'elapsed_s', label: m.col_duration(), shortLabel: m.detail_label_time() }, { column: 'average_speed_kmh', label: running ? m.sport_avg_pace() : m.segment_avg_speed(), shortLabel: running ? m.sport_pace() : m.segment_speed_column() }, ...(hasLocalKOM ? [{ column: 'local_kom_position', label: m.segment_local_kom() } as const] : []), { column: 'avg_heart_rate', label: m.col_avg_hr(), align: 'hidden md:table-cell text-right' }] satisfies { column: EffortColumn; label: string; shortLabel?: string; align?: string }[] as item (item.column)}
 									{@const index = effortOrder.findIndex(
 										(criterion) => criterion.column === item.column
 									)}

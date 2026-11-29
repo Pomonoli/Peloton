@@ -480,9 +480,9 @@ func (s *ActivityServer) GetActivityStream(
 			fmt.Errorf("query stream: %w", err))
 	}
 
-	if activity.Type == domain.ActivityTypeRide {
+	if activity.Type == domain.ActivityTypeRide || activity.Type == domain.ActivityTypeRun {
 		stream.ActivitySourceID, stream.Resolution = sourceID, resolution
-		if err := view.ApplyCyclingStreamSpeed(ctx, s.Streams, &stream); err != nil {
+		if err := view.ApplySportStreamSpeed(ctx, s.Streams, &stream, activity.Type); err != nil {
 			return nil, connectError(connectrpc.CodeInternal, fmt.Errorf("validate stream: %w", err))
 		}
 	}

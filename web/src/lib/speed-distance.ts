@@ -16,7 +16,10 @@ export function scatterScale(low: number, high: number, divisions: number) {
 	return { min, max, ticks: axisTicks(min, max, step) };
 }
 
-export function linearTrend(points: SpeedDistancePoint[]) {
+export function linearTrend(
+	points: SpeedDistancePoint[],
+	value: (point: SpeedDistancePoint) => number = (point) => point.speed_kmh
+) {
 	if (points.length < 2) return null;
 	let x = 0;
 	let y = 0;
@@ -24,7 +27,7 @@ export function linearTrend(points: SpeedDistancePoint[]) {
 	let high = -Infinity;
 	for (const p of points) {
 		x += p.distance_km;
-		y += p.speed_kmh;
+		y += value(p);
 		low = Math.min(low, p.distance_km);
 		high = Math.max(high, p.distance_km);
 	}
@@ -34,7 +37,7 @@ export function linearTrend(points: SpeedDistancePoint[]) {
 	let variance = 0;
 	for (const p of points) {
 		const dx = p.distance_km - x;
-		covariance += dx * (p.speed_kmh - y);
+		covariance += dx * (value(p) - y);
 		variance += dx * dx;
 	}
 	if (!variance) return null;

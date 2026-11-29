@@ -19,12 +19,12 @@ type TerritoryMaps struct {
 	samples interface {
 		HeatmapSamples(context.Context, domain.SourceID, bool) ([]domain.StreamSample, error)
 	}
-	mu       sync.Mutex
-	snapshot *TerritoryMap
+	mu        sync.Mutex
+	snapshots map[domain.ActivityType]*TerritoryMap
 }
 
 func NewTerritoryMaps(repo port.TerritoryRepo, samples port.PerformanceHeatmapRepo) *TerritoryMaps {
-	return &TerritoryMaps{repo: repo, samples: samples}
+	return &TerritoryMaps{repo: repo, samples: samples, snapshots: make(map[domain.ActivityType]*TerritoryMap)}
 }
 
 type TerritoryLegendEntry struct {
@@ -87,9 +87,11 @@ func (m *TerritoryMaps) Get(ctx context.Context, viewer domain.UserID, now time.
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	sport := port.SportOrCycling(ctx)
+	previous := m.snapshots[sport]
 	var version string
-	if m.snapshot != nil {
-		version = m.snapshot.Version
+	if previous != nil {
+		version = previous.Version
 	}
 	input, err := m.repo.ReadTerritory(ctx, now, version)
 	if err != nil {
@@ -101,14 +103,14 @@ func (m *TerritoryMaps) Get(ctx context.Context, viewer domain.UserID, now time.
 		}
 		return &TerritoryMap{Pending: input.Pending}, nil
 	}
-	if input.Version == version && m.snapshot != nil {
-		return m.snapshot, nil
+	if input.Version == version && previous != nil {
+		return previous, nil
 	}
 	snapshot, err := buildTerritoryMap(input)
 	if err != nil {
 		return nil, err
 	}
-	m.snapshot = snapshot
+	m.snapshots[sport] = snapshot
 	return snapshot, nil
 }
 
@@ -122,7 +124,7 @@ func (m *TerritoryMaps) prepare(ctx context.Context, rides []port.TerritoryRide)
 		if err != nil {
 			return fmt.Errorf("read territory track: %w", err)
 		}
-		distances, err := territory.Distances(samples)
+		distances, err := territory.SportDistances(samples, port.SportOrCycling(ctx))
 		if err != nil {
 			return fmt.Errorf("measure territory track: %w", err)
 		}

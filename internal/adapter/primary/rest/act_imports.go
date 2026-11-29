@@ -57,7 +57,12 @@ func (h *ImportHandlers) upload(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	out, err := h.Imports.IngestUpload(r.Context(), port.UploadInput{UserID: me, Filename: filename, Raw: raw})
+	kind := domain.ActivityType(r.Form.Get("type_hint"))
+	if kind != "" && kind != domain.ActivityTypeRide && kind != domain.ActivityTypeRun {
+		http.Error(w, "invalid activity type hint", http.StatusBadRequest)
+		return
+	}
+	out, err := h.Imports.IngestUpload(r.Context(), port.UploadInput{UserID: me, Filename: filename, Raw: raw, TypeHint: kind})
 	if err != nil {
 		if !h.writeQuotaReached(w, err) {
 			h.Log.Warn("activity ingest failed", "user_id", me, "error", err)

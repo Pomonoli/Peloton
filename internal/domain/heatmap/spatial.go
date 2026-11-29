@@ -181,12 +181,16 @@ type reading struct {
 // Aggregate converts a canonical track into cumulative contributions at all
 // display levels. Each leg is divided exactly at grid boundaries.
 func Aggregate(samples []domain.StreamSample) [3][]Bin {
+	return AggregateSport(samples, domain.ActivityTypeRide)
+}
+
+func AggregateSport(samples []domain.StreamSample, sport domain.ActivityType) [3][]Bin {
 	var out [3][]Bin
 	readings := make([]reading, len(samples))
 	for i, s := range samples {
 		readings[i] = projectReading(samples, i, s)
 	}
-	validated := domain.ValidateCyclingStream(samples)
+	validated := domain.ValidateSportStream(samples, sport)
 	smoothGPS(readings, samples, validated.Legs)
 	legs := make([]float64, len(samples))
 	for i := 1; i < len(samples); i++ {
@@ -268,7 +272,7 @@ func recordHeatmapLeg(a, b Point, levels [3]map[Key]*Bin, visits [3]map[Key]visi
 
 // Blend only small cross-track deviations toward the neighboring points.
 // Large bends, gaps and differences between distinct roads are retained.
-func smoothGPS(readings []reading, samples []domain.StreamSample, legs []domain.CyclingLeg) {
+func smoothGPS(readings []reading, samples []domain.StreamSample, legs []domain.MotionLeg) {
 	smoothed := make([]Point, len(readings))
 	for i := 1; i+1 < len(readings); i++ {
 		a, b, c := readings[i-1], readings[i], readings[i+1]

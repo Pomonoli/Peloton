@@ -112,11 +112,12 @@ func (h *DashboardHandlers) stats(w http.ResponseWriter, r *http.Request) {
 		sports = append(sports, row)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"sport_totals":  sports,
-		"totals":        dashTotalsJSON(st.Totals),
-		"by_sport":      dashFacets(st.BySport),
-		"by_discipline": dashFacets(st.ByDiscipline),
-		"by_year":       yearOut,
+		"sport_totals":    sports,
+		"running_periods": st.RunningPeriods,
+		"totals":          dashTotalsJSON(st.Totals),
+		"by_sport":        dashFacets(st.BySport),
+		"by_discipline":   dashFacets(st.ByDiscipline),
+		"by_year":         yearOut,
 		"records": map[string]any{
 			"longest_distance": dashStatsRecordJSON(st.LongestDistance),
 			"longest_duration": dashStatsRecordJSON(st.LongestDuration),

@@ -54,7 +54,7 @@ func indexRouteMapPieces(ctx context.Context, tracks []RecordedTrack) ([][]route
 			pieces := splitRouteMapLine(line, route)
 			for i := range pieces {
 				piece := &pieces[i]
-				cell := routeCellAt(piece.center)
+				cell := routeCellAt(piece.center, routeToleranceM)
 				grid[cell] = append(grid[cell], piece)
 			}
 			lines = append(lines, pieces)
@@ -109,7 +109,7 @@ func (m *routeMapMatches) match(piece *routeMapPiece) []int {
 	m.generation++
 	m.seen[piece.route] = m.generation
 	m.routes = append(m.routes[:0], piece.route)
-	cell := routeCellAt(piece.center)
+	cell := routeCellAt(piece.center, routeToleranceM)
 	for _, offset := range routeNeighborOffsets {
 		for _, other := range m.grid[routeCell{cell.x + offset.x, cell.y + offset.y, cell.z + offset.z}] {
 			if m.seen[other.route] == m.generation || !piece.overlaps(other) {

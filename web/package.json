@@ -19,6 +19,7 @@
     "unused": "knip --dependencies",
     "test:head-to-head": "node tests/head-to-head.browser.mjs",
     "test:heatmap": "node tests/heatmap.browser.mjs",
+    "test:run": "node tests/peloton-run.browser.mjs",
     "test:views": "node tests/peloton-views.browser.mjs",
     "test:segment-detail": "node tests/segment-detail.browser.mjs",
     "test:routes": "node tests/recorded-routes.browser.mjs",

@@ -45,6 +45,7 @@ type StatsResult struct {
 	ByYear          []port.ActivityYearStat
 	LongestDistance *domain.Activity
 	LongestDuration *domain.Activity
+	RunningPeriods  []port.RunningPeriod
 }
 
 // Get computes the stats page.
@@ -67,6 +68,12 @@ func (s *Stats) Get(ctx context.Context, userID domain.UserID) (StatsResult, err
 	out.LongestDuration = s.first(ctx, userID, "moving_duration_desc")
 	if out.LongestDuration != nil && out.LongestDuration.MovingDuration <= 0 {
 		out.LongestDuration = nil
+	}
+	if trendReader, ok := s.activities.(port.RunningTrendsReader); ok && port.Sport(ctx) == domain.ActivityTypeRun {
+		out.RunningPeriods, err = trendReader.RunningTrends(ctx, userID)
+		if err != nil {
+			return StatsResult{}, err
+		}
 	}
 	return out, nil
 }
@@ -96,7 +103,7 @@ func (s *Stats) TrainingLoad(ctx context.Context, userID domain.UserID, days int
 		return nil, fmt.Errorf("read training stress: %w", err)
 	}
 	recorded := trainingload.RecordedSeries(stress, start, end)
-	if len(recorded) != 0 || port.IsCommunityActivityRead(ctx) {
+	if len(recorded) != 0 || port.IsCommunityActivityRead(ctx) || port.Sport(ctx) == domain.ActivityTypeRun {
 		return recorded, nil
 	}
 	// Keep provider metrics available to the owner when no cycling scores
@@ -130,7 +137,7 @@ func (s *Stats) BestEffortHistory(ctx context.Context, userID domain.UserID, act
 	if s.bestEfforts == nil {
 		return BestEffortHistory{}, ErrUnavailable
 	}
-	if activityType == "" || !domain.BestEffortHistoryMetrics[metric] || (windowKind != "distance" && windowKind != "duration") || windowValue <= 0 || domain.RemovedRecordDistance(domain.BestEffortWindowKind(windowKind), windowValue) {
+	if activityType == "" || !domain.BestEffortHistoryMetrics[metric] || (windowKind != "distance" && windowKind != "duration") || windowValue <= 0 || domain.RemovedRecordDistance(domain.ActivityType(activityType), domain.BestEffortWindowKind(windowKind), windowValue) {
 		return BestEffortHistory{}, port.NewActionError(port.ActionErrorInvalid, "type, metric, window_kind (distance|duration) and window_value are required")
 	}
 	items, err := s.bestEfforts.ListBestEffortHistory(ctx, userID, activityType, metric, windowKind, windowValue)

@@ -7,13 +7,14 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/opencairn-org/cairn-core/internal/domain"
+	"github.com/opencairn-org/cairn-core/internal/port"
 )
 
 const comparisonRidesSQL = `
 	WITH rides AS (
 		SELECT a.id, a.user_id, a.primary_stream_source_id, a.provider_restricted
 		FROM activities a
-		WHERE a.user_id IN ($1, $2) AND a.type = 'ride' AND a.deleted_at IS NULL AND ` + cyclingActivitySQL + `
+		WHERE a.user_id IN ($1, $2) AND a.type = $4 AND a.deleted_at IS NULL AND ` + cyclingActivitySQL + `
 			AND ((NOT a.hidden_by_admin AND NOT a.provider_restricted) OR a.user_id = $3)
 	)`
 
@@ -32,7 +33,7 @@ func (r *SegmentRepo) ListSharedSegments(ctx context.Context, viewer, first, opp
 			JOIN activity_sources src ON src.id = e.activity_source_id AND src.activity_id = a.id
 			JOIN segments s ON s.id = e.segment_id
 			WHERE e.user_id IN ($1, $2)
-				AND s.activity_type = 'ride' AND s.distance_m > 0 AND s.distance_m < 'Infinity'::float8
+				AND s.activity_type = $4 AND s.distance_m > 0 AND s.distance_m < 'Infinity'::float8
 				AND e.elapsed_s > 0 AND e.elapsed_s < 'Infinity'::float8
 				AND (e.provider_effort_external_id IS NULL OR (
 					s.source <> 'strava_catalog' AND src.start_lat IS NOT NULL AND src.parsed @> '{"has_stream":true}'
@@ -55,7 +56,7 @@ func (r *SegmentRepo) ListSharedSegments(ctx context.Context, viewer, first, opp
 		JOIN segments s ON s.id = you.segment_id
 		WHERE you.user_id = $1
 		ORDER BY lower(s.name), s.id`,
-		first.UUID(), opponent.UUID(), viewer.UUID())
+		first.UUID(), opponent.UUID(), viewer.UUID(), string(port.SportOrCycling(ctx)))
 	if err != nil {
 		return nil, fmt.Errorf("list shared segments: %w", err)
 	}
@@ -77,14 +78,14 @@ func (r *BestEffortRepo) ListComparisonRecords(ctx context.Context, viewer, firs
 		FROM rides a
 		JOIN best_efforts b ON b.activity_id = a.id AND b.user_id = a.user_id
 		JOIN activity_sources src ON src.id = b.activity_source_id AND src.activity_id = a.id
-		WHERE b.user_id IN ($1, $2) AND b.activity_type = 'ride'
+		WHERE b.user_id IN ($1, $2) AND b.activity_type = $4
 			AND `+comparisonSourceSQL+`
 			AND `+recordVariantSQL(ctx)+` AND `+recordDistanceSQL+` AND `+validRecordSQL+`
 			AND ((b.metric = 'pace' AND b.window_kind = 'distance')
 				OR (b.metric <> 'pace' AND b.window_kind = 'duration'))
 		ORDER BY b.user_id, b.metric, b.window_kind, b.window_value,
-			CASE WHEN b.metric = ANY($4) THEN b.achieved_value ELSE -b.achieved_value END, b.ts, b.id`,
-		first.UUID(), opponent.UUID(), viewer.UUID(), smallerIsBetterMetrics())
+			CASE WHEN b.metric = ANY($5) THEN b.achieved_value ELSE -b.achieved_value END, b.ts, b.id`,
+		first.UUID(), opponent.UUID(), viewer.UUID(), string(port.SportOrCycling(ctx)), smallerIsBetterMetrics())
 	if err != nil {
 		return nil, fmt.Errorf("list comparison records: %w", err)
 	}
@@ -94,7 +95,7 @@ func (r *BestEffortRepo) ListComparisonRecords(ctx context.Context, viewer, firs
 		var metric, kind string
 		err := row.Scan(&user, &metric, &kind, &rec.Bucket.WindowValue, &activity, &rec.Effort.Value)
 		rec.UserID, rec.Effort.ActivityID = domain.UserID(user), domain.ActivityID(activity)
-		rec.Bucket.ActivityType = domain.ActivityTypeRide
+		rec.Bucket.ActivityType = port.SportOrCycling(ctx)
 		rec.Bucket.Metric, rec.Bucket.WindowKind = domain.BestEffortMetric(metric), domain.BestEffortWindowKind(kind)
 		return rec, err
 	}, "scan comparison record", "iterate comparison records")

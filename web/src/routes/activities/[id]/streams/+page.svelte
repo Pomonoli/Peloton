@@ -15,7 +15,7 @@
 	const isMerged = $derived(!!data.mergedStream);
 	const provenance = $derived(data.mergedProvenance ?? []);
 	const offsets = $derived(stream?.offsets ?? []);
-	const series = $derived(buildSeries(stream));
+	const series = $derived(buildSeries(stream, a.type === 'run'));
 
 	// One uPlot sync group so the hover cursor aligns across all stacked panels.
 	const syncKey = $derived(`streams-${a.id}`);

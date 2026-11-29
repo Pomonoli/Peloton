@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { activeSport } from '#lib/sport.js';
+	const running = activeSport() === 'run';
 	import { onMount, untrack } from 'svelte';
 	import { MediaQuery, SvelteURLSearchParams } from 'svelte/reactivity';
 	import { m } from '#lib/paraglide/messages.js';
@@ -377,7 +379,7 @@
 
 {#snippet riderFilter()}
 	<select aria-label={m.routes_rider()} class={control} bind:value={rider} onchange={filterChanged}>
-		<option value="">{m.routes_all_riders()}</option>
+		<option value="">{running ? m.sport_all_runners() : m.routes_all_riders()}</option>
 		{#each members as member (member.id)}
 			<option value={member.username}>{riderName(member)}</option>
 		{/each}

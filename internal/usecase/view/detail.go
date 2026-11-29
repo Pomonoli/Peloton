@@ -58,9 +58,13 @@ func (d *Details) Zones(ctx context.Context, act domain.Activity) (domain.ZonesR
 	if act.PrimaryStreamSourceID == nil {
 		return domain.ZonesResult{}, nil
 	}
+	channels := []domain.StreamChannel{domain.StreamChannelHeartRate}
+	if act.Type != domain.ActivityTypeRun {
+		channels = append(channels, domain.StreamChannelPower)
+	}
 	stream, err := d.streams.QueryStream(ctx, domain.StreamQuery{
 		ActivitySourceID: *act.PrimaryStreamSourceID,
-		Channels:         []domain.StreamChannel{domain.StreamChannelHeartRate, domain.StreamChannelPower},
+		Channels:         channels,
 		Resolution:       domain.StreamResolutionRaw,
 	})
 	if err != nil {
@@ -79,6 +83,16 @@ func (d *Details) thresholds(ctx context.Context, act domain.Activity) domain.Th
 	return func(k domain.AthleteMetricKey) (float64, bool) {
 		if prof == nil {
 			return 0, false
+		}
+		if act.Type == domain.ActivityTypeRun {
+			switch k {
+			case domain.AthleteThresholdHR:
+				k = domain.AthleteRunThresholdHR
+			case domain.AthleteMaxHR:
+				k = domain.AthleteRunMaxHR
+			default:
+				return 0, false
+			}
 		}
 		return prof.ValueAt(k, act.StartTime)
 	}
@@ -260,9 +274,9 @@ func (d *Details) loadMergedStreams(ctx context.Context, activityType domain.Act
 		if err != nil || len(st.Samples) == 0 {
 			continue
 		}
-		if activityType == domain.ActivityTypeRide {
+		if activityType == domain.ActivityTypeRide || activityType == domain.ActivityTypeRun {
 			st.ActivitySourceID, st.Resolution = s.ID, domain.StreamResolution5s
-			if err := ApplyCyclingStreamSpeed(ctx, d.streams, &st); err != nil {
+			if err := ApplySportStreamSpeed(ctx, d.streams, &st, activityType); err != nil {
 				return nil, nil, fmt.Errorf("validate stream: %w", err)
 			}
 		}

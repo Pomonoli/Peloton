@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { activeSport } from '#lib/sport.js';
+	const running = activeSport() === 'run';
 	import FilterSheet from '#lib/components/FilterSheet.svelte';
 	import { memberURL, type MemberView } from '#lib/member.js';
 	import { onDestroy, onMount, untrack } from 'svelte';
@@ -172,14 +174,14 @@
 	// localStorage; blocked storage just means the defaults.
 	function loadSetting(key: string): string | null {
 		try {
-			return localStorage.getItem(key);
+			return localStorage.getItem(running ? `run:${key}` : key);
 		} catch {
 			return null;
 		}
 	}
 	function saveSetting(key: string, value: string) {
 		try {
-			localStorage.setItem(key, value);
+			localStorage.setItem(running ? `run:${key}` : key, value);
 		} catch {
 			/* storage blocked */
 		}
@@ -854,7 +856,9 @@
 									>{self?.display_name || self?.username || m.heatmap_my_rides()}</option
 								>
 							{/if}
-							<option value={allRidersKey}>{m.routes_all_riders()}</option>
+							<option value={allRidersKey}
+								>{running ? m.sport_all_runners() : m.routes_all_riders()}</option
+							>
 							{#if pageData.member}
 								<option value={pageData.member.username}
 									>{pageData.member.display_name || pageData.member.username}</option

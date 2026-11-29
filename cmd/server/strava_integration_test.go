@@ -256,9 +256,13 @@ func TestAPI_StravaCrossProviderMerge(t *testing.T) {
 		if other.ActivityID == independent {
 			t.Fatal("different route matched the existing ride")
 		}
-		importStravaFixture(t, env, a, "running", start, 1, cairnv1.ActivityType_ACTIVITY_TYPE_RUN)
-		if _, err := env.app.Activities.FindOwnedSourceByExternalID(ctx, rider.userID, "strava", &a.ID, "running"); !errors.Is(err, domain.ErrNotFound) {
-			t.Fatalf("Strava non-cycling activity was accepted: %v", err)
+		run := importStravaFixture(t, env, a, "running", start, 1, cairnv1.ActivityType_ACTIVITY_TYPE_RUN)
+		if run.ActivityID == independent {
+			t.Fatal("running and cycling merged")
+		}
+		importStravaFixture(t, env, a, "unsupported", start, 1, cairnv1.ActivityType_ACTIVITY_TYPE_WALK)
+		if _, err := env.app.Activities.FindOwnedSourceByExternalID(ctx, rider.userID, "strava", &a.ID, "unsupported"); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("Strava unsupported activity was accepted: %v", err)
 		}
 	}
 }

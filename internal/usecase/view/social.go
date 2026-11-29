@@ -33,6 +33,9 @@ func (f *ActivityShares) Projected(ctx context.Context, id domain.ActivityID, vi
 	if a.IsDeleted() || (hasLink && (a.HiddenByAdmin || a.ProviderRestricted)) {
 		return domain.ProjectedActivity{}, domain.User{}, false, domain.ErrNotFound
 	}
+	if hasLink {
+		ctx = port.WithSport(ctx, a.Type)
+	}
 	vw, ok := f.visibility.Resolve(ctx, a, viewer)
 	if !ok {
 		return domain.ProjectedActivity{}, domain.User{}, false, ErrForbidden

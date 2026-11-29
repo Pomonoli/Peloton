@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { activeSport, formatPace } from '#lib/sport.js';
 	import { onMount } from 'svelte';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import ChartAxes from './ChartAxes.svelte';
@@ -12,6 +13,7 @@
 		type SpeedDistancePoint
 	} from '#lib/speed-distance.js';
 
+	const running = activeSport() === 'run';
 	let { riderID, query }: { riderID: string; query: string } = $props();
 
 	type RideSeries = { member: MemberView; points: SpeedDistancePoint[] };
@@ -105,7 +107,9 @@
 	const top = 12;
 	const right = $derived(width - 14);
 	const bottom = $derived(height - 40);
-	const trends = $derived(series.map((item) => ({ item, trend: linearTrend(item.points) })));
+	const trends = $derived(
+		series.map((item) => ({ item, trend: linearTrend(item.points, plotValue) }))
+	);
 	const bounds = $derived.by(() => {
 		let xMin = Infinity;
 		let xMax = 0;
@@ -115,8 +119,8 @@
 			for (const p of item.points) {
 				xMin = Math.min(xMin, p.distance_km);
 				xMax = Math.max(xMax, p.distance_km);
-				yMin = Math.min(yMin, p.speed_kmh);
-				yMax = Math.max(yMax, p.speed_kmh);
+				yMin = Math.min(yMin, plotValue(p));
+				yMax = Math.max(yMax, plotValue(p));
 			}
 		}
 		if (!Number.isFinite(xMin)) return null;
@@ -130,6 +134,10 @@
 			y: scatterScale(yMin, yMax, 5)
 		};
 	});
+
+	function plotValue(point: SpeedDistancePoint) {
+		return running ? 60 / point.speed_kmh : point.speed_kmh;
+	}
 
 	function x(value: number) {
 		const range = bounds!.x;
@@ -154,7 +162,10 @@
 	}
 
 	function measurement(point: SpeedDistancePoint) {
-		return `${number.format(point.distance_km)} km · ${number.format(point.speed_kmh)} km/h`;
+		const rate = running
+			? formatPace(point.speed_kmh / 3.6)
+			: `${number.format(point.speed_kmh)} km/h`;
+		return `${number.format(point.distance_km)} km · ${rate}`;
 	}
 
 	function toggle(member: MemberView, checked: boolean) {
@@ -174,15 +185,20 @@
 
 <section aria-labelledby="speed-distance-title" class="surface scatter space-y-3 p-3 sm:p-4">
 	<div class="flex flex-wrap items-start justify-between gap-2">
-		<h2 id="speed-distance-title" class="section-title">{m.stats_speed_distance()}</h2>
+		<h2 id="speed-distance-title" class="section-title">
+			{running ? m.sport_pace_distance() : m.stats_speed_distance()}
+		</h2>
 		<details class="relative">
 			<summary class="action flex cursor-pointer items-center gap-2">
-				{m.stats_compare_riders()} <span class="text-quiet">({selectedIDs.length})</span>
+				{running ? m.sport_compare_runners() : m.stats_compare_riders()}
+				<span class="text-quiet">({selectedIDs.length})</span>
 			</summary>
 			<fieldset
 				class="surface picker absolute right-0 z-10 max-h-64 min-w-48 overflow-auto p-2 shadow-lg"
 			>
-				<legend class="sr-only">{m.stats_compare_riders()}</legend>
+				<legend class="sr-only"
+					>{running ? m.sport_compare_runners() : m.stats_compare_riders()}</legend
+				>
 				{#each choices as item (item.id)}
 					<label class="flex min-h-10 items-center gap-2 px-1 text-sm">
 						<input
@@ -205,7 +221,7 @@
 
 	<ul
 		class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-quiet"
-		aria-label={m.stats_compare_riders()}
+		aria-label={running ? m.sport_compare_runners() : m.stats_compare_riders()}
 	>
 		{#each legend as member (member.id)}
 			<li class="flex items-center gap-1.5">
@@ -232,7 +248,13 @@
 
 	<div class="min-w-0" bind:clientWidth={width}>
 		{#if bounds && width > 130}
-			<svg {width} {height} role="group" aria-label={m.stats_speed_distance()} class="max-w-full">
+			<svg
+				{width}
+				{height}
+				role="group"
+				aria-label={running ? m.sport_pace_distance() : m.stats_speed_distance()}
+				class="max-w-full"
+			>
 				<ChartAxes
 					left={x0}
 					{right}
@@ -256,7 +278,7 @@
 					transform={`translate(13 ${(top + bottom) / 2}) rotate(-90)`}
 					text-anchor="middle"
 				>
-					{m.stats_speed_kmh()}
+					{running ? m.sport_pace_scale() : m.stats_speed_kmh()}
 				</text>
 				{#each trends as { item, trend } (item.member.id)}
 					{#if trend}
@@ -286,14 +308,14 @@
 							<circle
 								class="hit"
 								cx={x(point.distance_km)}
-								cy={y(point.speed_kmh)}
+								cy={y(plotValue(point))}
 								r="10"
 								fill="transparent"
 							/>
 							<circle
 								class="dot"
 								cx={x(point.distance_km)}
-								cy={y(point.speed_kmh)}
+								cy={y(plotValue(point))}
 								r="3.5"
 								fill={entry.color}
 							/>

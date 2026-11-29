@@ -8,6 +8,8 @@ import { prefs } from '#lib/prefs.svelte.js';
 
 const DASH = '—';
 
+import { activeSport, formatPace as runningPace } from '#lib/sport.js';
+
 const M_PER_MILE = 1609.344;
 const FT_PER_M = 3.28084;
 
@@ -51,6 +53,7 @@ export function formatMetricDistance(m: number, compact = false): string {
 }
 
 export function formatSpeedKmh(kmh: number | null | undefined): string {
+	if (activeSport() === 'run') return runningPace(kmh == null ? null : kmh / 3.6);
 	if (kmh == null || !Number.isFinite(kmh) || kmh <= 0) return DASH;
 	return `${num(kmh, 1)} km/h`;
 }
@@ -97,6 +100,7 @@ export function formatDuration(seconds: number | null | undefined): string {
 }
 
 export function formatPace(metersPerSecond: number | null | undefined): string {
+	if (activeSport() === 'run') return runningPace(metersPerSecond);
 	if (metersPerSecond == null || metersPerSecond <= 0) return DASH;
 	if (prefs.units === 'imperial') {
 		const minPerMile = M_PER_MILE / metersPerSecond / 60;
@@ -117,6 +121,7 @@ export function formatElevation(m: number | null | undefined): string {
 }
 
 export function formatSpeed(metersPerSecond: number | null | undefined): string {
+	if (activeSport() === 'run') return runningPace(metersPerSecond);
 	if (metersPerSecond == null || !Number.isFinite(metersPerSecond) || metersPerSecond < 0)
 		return DASH;
 	if (prefs.units === 'imperial') {

@@ -110,12 +110,14 @@ const (
 
 // RecordBucket identifies a comparable personal-best category.
 // RemovedRecordDistance reports the retired distance windows in metres.
-func RemovedRecordDistance(kind BestEffortWindowKind, value int) bool {
+func RemovedRecordDistance(activityType ActivityType, kind BestEffortWindowKind, value int) bool {
 	if kind != BestEffortWindowDistance {
 		return false
 	}
 	switch value {
-	case 400, 1609, 1610, 21097, 21100, 42195, 42200:
+	case 400, 1609, 21097, 42195:
+		return activityType != ActivityTypeRun
+	case 1610, 21100, 42200:
 		return true
 	default:
 		return false

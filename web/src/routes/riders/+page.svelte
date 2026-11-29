@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { activeSport } from '#lib/sport.js';
+	const running = activeSport() === 'run';
 	import { memberProfile, memberURL } from '#lib/member.js';
 	import { page } from '$app/state';
 	import MemberNav from '#lib/components/MemberNav.svelte';
@@ -26,7 +28,10 @@
 	const collator = $derived(new Intl.Collator(intlLocale(), { sensitivity: 'base' }));
 	const columns = $derived([
 		{ key: 'name', label: m.riders_name() },
-		{ key: 'cycling_distance_m', label: m.friends_cycling_distance() },
+		{
+			key: 'cycling_distance_m',
+			label: running ? m.sport_running_distance() : m.friends_cycling_distance()
+		},
 		{ key: 'activity_count', label: m.friends_total_activities() }
 	] satisfies { key: Sort; label: string }[]);
 
@@ -81,21 +86,21 @@
 	});
 </script>
 
-<svelte:head><title>{m.friends_title()}</title></svelte:head>
+<svelte:head><title>{running ? m.sport_runners() : m.friends_title()}</title></svelte:head>
 
 <section class="space-y-3">
 	<header class="flex flex-wrap items-end justify-between gap-3">
 		<div>
-			<h1 class="page-title">{m.friends_title()}</h1>
+			<h1 class="page-title">{running ? m.sport_runners() : m.friends_title()}</h1>
 			{#if !loading && !failed}<p class="text-xs text-quiet">
 					{m.riders_count({ count: filtered.length })}
 				</p>{/if}
 		</div>
 		<label class="w-full sm:w-64">
-			<span class="sr-only">{m.friends_search()}</span>
+			<span class="sr-only">{running ? m.sport_search_runners() : m.friends_search()}</span>
 			<input
 				type="search"
-				placeholder={m.friends_search()}
+				placeholder={running ? m.sport_search_runners() : m.friends_search()}
 				bind:value={query}
 				class="min-h-11 w-full rounded-lg border border-zinc-700 bg-panel px-3 text-sm"
 			/>
@@ -138,7 +143,7 @@
 							</th>
 						{/each}
 						<th scope="col" class="hidden px-3 text-left font-semibold md:table-cell"
-							>{m.friends_recent_ride()}</th
+							>{running ? m.sport_recent_run() : m.friends_recent_ride()}</th
 						>
 						<th scope="col" class="w-10 md:w-12"
 							><span class="sr-only">{m.member_cycling_data()}</span></th
@@ -211,7 +216,8 @@
 							<tr class="bg-zinc-950/60">
 								<td colspan="5" class="px-3 py-2.5 sm:px-4">
 									<div class="mb-1 text-xs md:hidden">
-										<span class="mr-2 text-quiet">{m.friends_recent_ride()}</span
+										<span class="mr-2 text-quiet"
+											>{running ? m.sport_recent_run() : m.friends_recent_ride()}</span
 										>{@render recentRide(member)}
 									</div>
 									<MemberNav member={page.data.user?.id === member.id ? null : member} />
@@ -237,11 +243,11 @@
 			class="block truncate text-xs text-accent-300 hover:underline md:table-name"
 			title={member.latest_ride.title}
 		>
-			{member.latest_ride.title || m.ride_activity()} · {formatDateOnly(
+			{member.latest_ride.title || (running ? m.sport_run_activity() : m.ride_activity())} · {formatDateOnly(
 				member.latest_ride.start_time
 			)}
 		</a>
 	{:else}
-		<span class="text-xs text-quiet">{m.friends_no_rides()}</span>
+		<span class="text-xs text-quiet">{running ? m.sport_no_runs() : m.friends_no_rides()}</span>
 	{/if}
 {/snippet}

@@ -11,7 +11,7 @@ services:
       CAIRN_NATS_URL: ${PELOTON_STRAVA_NATS_URL:-nats://nats:4222}
       CAIRN_WORKER_NAME: ${PELOTON_STRAVA_WORKER_NAME:-strava-fetcher}
       CAIRN_WORKER_ENROLLMENT_TOKEN: ${PELOTON_STRAVA_ENROLLMENT_TOKEN:-}
-      CAIRN_STRAVA_CYCLING_ONLY: "true"
+      CAIRN_STRAVA_PELOTON_SPORTS: "true"
     networks: [cairn]
     restart: unless-stopped
     read_only: true

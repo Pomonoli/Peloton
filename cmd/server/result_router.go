@@ -619,8 +619,8 @@ func ingestActivityEventChecked(
 	stream := protoconv.ActivityStreamSamplesFromProto(ia.GetStream(), payload.StartTime)
 	payload.HasStream = len(stream) > 0
 	if domain.ProviderDataRestricted(ref.GetProvider()) {
-		if payload.Type != domain.ActivityTypeRide {
-			return activity.IngestResult{}, &port.TerminalError{Reason: "not_cycling"}
+		if payload.Type != domain.ActivityTypeRide && payload.Type != domain.ActivityTypeRun {
+			return activity.IngestResult{}, &port.TerminalError{Reason: "unsupported_sport"}
 		}
 		payload.GearExternalID, payload.GearName = "", ""
 	}

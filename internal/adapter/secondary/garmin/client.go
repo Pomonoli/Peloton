@@ -1,4 +1,4 @@
-// Package garmin reads cycling activities through Garmin Connect's Personal API.
+// Package garmin reads supported activities through Garmin Connect's Personal API.
 package garmin
 
 import (
@@ -87,7 +87,7 @@ func (c *Client) ProfileHandle(ctx context.Context, token string) (string, error
 func (c *Client) Rides(ctx context.Context, token string, from, through time.Time, offset, limit int) ([]domain.GarminActivity, error) {
 	query := url.Values{
 		"start": {strconv.Itoa(offset)}, "limit": {strconv.Itoa(limit)},
-		"activityType": {"cycling"}, "endDate": {through.Format(time.DateOnly)}, "excludeChildren": {"false"},
+		"endDate": {through.Format(time.DateOnly)}, "excludeChildren": {"false"},
 	}
 	if !from.IsZero() {
 		query.Set("startDate", from.Format(time.DateOnly))
@@ -117,6 +117,7 @@ type activitySummary struct {
 	Elevation    *float64 `json:"elevationGain"`
 	AvgHeartRate *float64 `json:"averageHR"`
 	AvgPower     *float64 `json:"avgPower"`
+	RunCadence   *float64 `json:"averageRunningCadenceInStepsPerMinute"`
 	AvgCadence   *float64 `json:"averageBikingCadenceInRevPerMinute"`
 	Duration     float64  `json:"duration"`
 	Elapsed      float64  `json:"elapsedDuration"`
@@ -143,6 +144,9 @@ func (s activitySummary) ride() domain.GarminActivity {
 		Elapsed: seconds(s.Elapsed), Moving: seconds(s.Moving),
 		DistanceM: s.Distance, ElevationM: s.Elevation,
 		AvgHeartRate: wholeNumber(s.AvgHeartRate), AvgPower: wholeNumber(s.AvgPower), AvgCadence: wholeNumber(s.AvgCadence),
+	}
+	if domain.GarminActivityType(s.ActivityType.Key) == domain.ActivityTypeRun {
+		ride.AvgCadence = wholeNumber(s.RunCadence)
 	}
 	if s.ID > 0 {
 		ride.ID = strconv.FormatInt(s.ID, 10)

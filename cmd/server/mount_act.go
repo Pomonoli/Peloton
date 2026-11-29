@@ -100,6 +100,9 @@ func (g *actIngester) IngestFile(ctx context.Context, in port.UploadInput) (port
 	if err != nil {
 		return port.UploadResult{}, port.NewActionError(port.ActionErrorInvalid, "parse failed: "+err.Error())
 	}
+	if err := fileimport.ApplyTypeHint(payload, in.TypeHint); err != nil {
+		return port.UploadResult{}, port.NewActionError(port.ActionErrorInvalid, err.Error())
+	}
 	sum := sha256.Sum256(in.Raw)
 	externalID := hex.EncodeToString(sum[:16])
 	key, contentType, size, err := g.archiveUpload(ctx, in, externalID, hex.EncodeToString(sum[:]))

@@ -124,7 +124,7 @@ func (h *HeadToHead) rideProximity(ctx context.Context, pair port.SharedRidePair
 	if err != nil {
 		return domain.RideProximity{}, err
 	}
-	result := domain.CompareRideTracks(a, b, masks[0], masks[1])
+	result := domain.CompareSportTracks(port.SportOrCycling(ctx), a, b, masks[0], masks[1])
 	return result, h.SharedRides.SaveSharedRidePair(ctx, pair, visibility, result)
 }
 

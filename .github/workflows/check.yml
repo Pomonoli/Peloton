@@ -100,7 +100,7 @@ jobs:
         working-directory: web
         run: |
           npx playwright-core install --with-deps chromium
-          for suite in test:head-to-head test:heatmap test:views test:segment-detail test:routes test:ride-comparisons; do
+          for suite in test:head-to-head test:heatmap test:views test:segment-detail test:routes test:ride-comparisons test:run; do
             npm run "$suite"
           done
       - name: Record the checked source

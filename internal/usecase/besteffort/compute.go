@@ -139,8 +139,11 @@ var longCyclingWindows = []windowSpec{
 }
 
 func standardWindowsFor(activityType domain.ActivityType) []windowSpec {
-	if activityType == domain.ActivityTypeRide {
+	switch activityType {
+	case domain.ActivityTypeRide:
 		return slices.Concat(StandardWindows, longCyclingWindows)
+	case domain.ActivityTypeRun:
+		return slices.Concat(StandardWindows, runningDistanceWindows)
 	}
 	return StandardWindows
 }
@@ -291,7 +294,7 @@ func (uc *ComputeBestEffortsForSource) windowsFor(ctx context.Context, act domai
 func mergeWindows(std []windowSpec, customs []domain.CustomBestEffort) []windowSpec {
 	out := append([]windowSpec(nil), std...)
 	for _, c := range customs {
-		if domain.RemovedRecordDistance(c.WindowKind, c.WindowValue) {
+		if domain.RemovedRecordDistance(c.ActivityType, c.WindowKind, c.WindowValue) {
 			continue
 		}
 		w := windowSpec{Metric: c.Metric, Kind: c.WindowKind, Value: c.WindowValue}
@@ -316,8 +319,11 @@ func (uc *ComputeBestEffortsForSource) computeAll(
 	windows []windowSpec,
 ) []domain.BestEffort {
 	now := uc.now()
-	if act.Type == domain.ActivityTypeRide {
+	switch act.Type {
+	case domain.ActivityTypeRide:
 		return uc.computeCycling(act, src, samples, windows, now)
+	case domain.ActivityTypeRun:
+		return uc.computeRunning(act, src, samples, windows, now)
 	}
 	var out []domain.BestEffort
 	hasDistance := slices.ContainsFunc(samples, func(s domain.StreamSample) bool { return s.DistanceM != nil && *s.DistanceM > 0 })
@@ -325,7 +331,7 @@ func (uc *ComputeBestEffortsForSource) computeAll(
 		_, ok := readMetric(s, domain.BestEffortMetricSpeed)
 		return ok
 	})
-	var motion *domain.CyclingStream
+	var motion *domain.MotionStream
 	for _, w := range windows {
 		var effort domain.BestEffort
 		var ok bool
@@ -353,13 +359,13 @@ func (uc *ComputeBestEffortsForSource) computeAll(
 // cycling supply a fallback without bridging gaps or changing the recording.
 func (uc *ComputeBestEffortsForSource) motionFallback(
 	act domain.Activity, src domain.ActivitySource, samples []domain.StreamSample,
-	motion domain.CyclingStream, window windowSpec, now time.Time,
+	motion domain.MotionStream, window windowSpec, now time.Time,
 ) (domain.BestEffort, bool) {
 	var best domain.BestEffort
 	motion.Sections(func(start, end int) {
 		points := motionPoints(motion.Legs[start:end])
-		effort, ok := uc.cyclingMotionEffort(act, src, samples[start].Timestamp, points, window, now, nil)
-		if ok && betterCyclingEffort(effort, best) {
+		effort, ok := uc.recordingMotionEffort(act, src, samples[start].Timestamp, points, window, now, nil)
+		if ok && betterMotionEffort(effort, best) {
 			effort.StartOffset = int(effort.Timestamp.Sub(samples[0].Timestamp).Seconds())
 			best = effort
 		}

@@ -36,7 +36,7 @@ func (r *RecordedRouteRepo) EnqueueRecluster(ctx context.Context) (bool, error) 
 			INSERT INTO recorded_route_queue (activity_id, available_at, live)
 			SELECT a.id, LEAST(a.start_time, now()), false FROM activities a
 			WHERE EXISTS (SELECT 1 FROM upgrade) AND (
-				(a.type = 'ride' AND a.deleted_at IS NULL AND a.primary_stream_source_id IS NOT NULL)
+				(a.type IN ('ride', 'run') AND a.deleted_at IS NULL AND a.primary_stream_source_id IS NOT NULL)
 				OR EXISTS (SELECT 1 FROM recorded_route_tracks t WHERE t.activity_id = a.id))
 			ORDER BY a.id
 			ON CONFLICT (activity_id) DO NOTHING
@@ -73,16 +73,16 @@ const currentRouteSource = `
 	JOIN activity_sources src ON src.id = a.primary_stream_source_id AND src.activity_id = a.id
 		AND src.status <> 'detached'
 	JOIN users u ON u.id = a.user_id AND u.status <> 'deleted'`
-const currentRouteActivity = `a.type = 'ride' AND a.deleted_at IS NULL`
-const currentRouteTrack = `t.source_id = src.id AND t.source_revision = src.heatmap_revision`
+const currentRouteActivity = `a.type IN ('ride', 'run') AND a.deleted_at IS NULL`
+const currentRouteTrack = `t.source_id = src.id AND t.source_revision = src.heatmap_revision AND t.activity_type = a.type`
 const sharedRouteActivity = `NOT a.hidden_by_admin AND NOT a.provider_restricted`
 
 func (r *RecordedRouteRepo) Input(ctx context.Context, id domain.ActivityID) (port.RouteInput, error) {
 	var out port.RouteInput
 	err := dbtx(ctx, r.pool).QueryRow(ctx, `
-		SELECT src.id, src.heatmap_revision, (`+sharedRouteActivity+`)
+		SELECT a.type, src.id, src.heatmap_revision, (`+sharedRouteActivity+`)
 		FROM activities a `+currentRouteSource+`
-		WHERE a.id = $1 AND `+currentRouteActivity, id.UUID()).Scan(&out.Source, &out.Revision, &out.Shared)
+		WHERE a.id = $1 AND `+currentRouteActivity, id.UUID()).Scan(&out.ActivityType, &out.Source, &out.Revision, &out.Shared)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = nil
 	}
@@ -124,9 +124,9 @@ func (r *RecordedRouteRepo) Track(ctx context.Context, id domain.ActivityID) (po
 	out := port.RouteTrack{Activity: id}
 	var raw trackJSON
 	err := dbtx(ctx, r.pool).QueryRow(ctx, `
-		SELECT source_id, source_revision, length_m, kind, track
+		SELECT source_id, source_revision, length_m, kind, track, activity_type
 		FROM recorded_route_tracks WHERE activity_id = $1`, id.UUID()).
-		Scan(&out.Source, &out.Revision, &out.LengthM, &out.Kind, &raw)
+		Scan(&out.Source, &out.Revision, &out.LengthM, &out.Kind, &raw, &out.ActivityType)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, nil
 	}
@@ -135,6 +135,9 @@ func (r *RecordedRouteRepo) Track(ctx context.Context, id domain.ActivityID) (po
 }
 
 func (r *RecordedRouteRepo) SaveTrack(ctx context.Context, t port.RouteTrack) error {
+	if t.ActivityType == "" {
+		t.ActivityType = domain.ActivityTypeRide
+	}
 	west, south, east, north := 180.0, 90.0, -180.0, -90.0
 	for _, line := range t.Track {
 		for _, p := range line {
@@ -143,12 +146,12 @@ func (r *RecordedRouteRepo) SaveTrack(ctx context.Context, t port.RouteTrack) er
 		}
 	}
 	_, err := dbtx(ctx, r.pool).Exec(ctx, `
-		INSERT INTO recorded_route_tracks (activity_id, source_id, source_revision, length_m, kind, bounds, track, preview)
-		VALUES ($1, $2, $3, $4, $5, ST_MakeEnvelope($6, $7, $8, $9, 4326), $10, $11)
+		INSERT INTO recorded_route_tracks (activity_id, source_id, source_revision, length_m, kind, bounds, track, preview, activity_type)
+		VALUES ($1, $2, $3, $4, $5, ST_MakeEnvelope($6, $7, $8, $9, 4326), $10, $11, $12)
 		ON CONFLICT (activity_id) DO UPDATE SET source_id = EXCLUDED.source_id, source_revision = EXCLUDED.source_revision,
 			length_m = EXCLUDED.length_m, kind = EXCLUDED.kind, bounds = EXCLUDED.bounds,
-			track = EXCLUDED.track, preview = EXCLUDED.preview`, t.Activity.UUID(), t.Source.UUID(), t.Revision,
-		t.LengthM, t.Kind, west, south, east, north, encodeTrack(t.Track), encodeTrack(t.Track.Preview(120)))
+			track = EXCLUDED.track, preview = EXCLUDED.preview, activity_type = EXCLUDED.activity_type`, t.Activity.UUID(), t.Source.UUID(), t.Revision,
+		t.LengthM, t.Kind, west, south, east, north, encodeTrack(t.Track), encodeTrack(t.Track.Preview(120)), t.ActivityType)
 	return err
 }
 
@@ -171,7 +174,7 @@ func (r *RecordedRouteRepo) Membership(ctx context.Context, id domain.ActivityID
 }
 
 const routeCandidateData = `
-	SELECT t.activity_id, m.route_id, a.user_id, a.start_time, t.track
+	SELECT t.activity_id, m.route_id, a.user_id, a.start_time, t.track, a.type
 	FROM recorded_route_tracks t
 	JOIN activities a ON a.id = t.activity_id ` + currentRouteSource + `
 	LEFT JOIN recorded_route_matches m ON m.activity_id = t.activity_id
@@ -194,7 +197,7 @@ func (r *RecordedRouteRepo) Nearby(ctx context.Context, refs, exclude []domain.A
 				SELECT ST_Expand(ref.bounds, 0.0004 / greatest(0.000003,
 					cos(radians(greatest(abs(ST_YMin(ref.bounds)), abs(ST_YMax(ref.bounds)))))), 0.0004) AS bounds
 			) area
-			JOIN recorded_route_tracks t ON t.length_m BETWEEN ref.length_m * $3 AND ref.length_m / $3
+			JOIN recorded_route_tracks t ON t.activity_type = ref.activity_type AND t.length_m BETWEEN ref.length_m * $3 AND ref.length_m / $3
 				AND (t.bounds && area.bounds
 					OR (ST_XMin(area.bounds) < -180 AND t.bounds && ST_Translate(area.bounds, 360, 0))
 					OR (ST_XMax(area.bounds) > 180 AND t.bounds && ST_Translate(area.bounds, -360, 0)))
@@ -210,7 +213,7 @@ func (r *RecordedRouteRepo) Nearby(ctx context.Context, refs, exclude []domain.A
 
 func (r *RecordedRouteRepo) Members(ctx context.Context, id domain.RecordedRouteID) ([]port.RouteCandidate, error) {
 	rows, err := dbtx(ctx, r.pool).Query(ctx, routeCandidateData+`
-		AND m.route_id = $1 ORDER BY a.start_time, a.id`, id.UUID())
+		AND m.route_id = $1 AND a.type = (SELECT activity_type FROM recorded_routes WHERE id = $1) ORDER BY a.start_time, a.id`, id.UUID())
 	if err != nil {
 		return nil, err
 	}
@@ -221,7 +224,7 @@ func scanRouteCandidate(row rowScanner) (port.RouteCandidate, error) {
 	var out port.RouteCandidate
 	var routeID *domain.RecordedRouteID
 	var raw trackJSON
-	err := row.Scan(&out.Activity, &routeID, &out.Rider, &out.StartTime, &raw)
+	err := row.Scan(&out.Activity, &routeID, &out.Rider, &out.StartTime, &raw, &out.ActivityType)
 	if routeID != nil {
 		out.Route = *routeID
 	}
@@ -251,7 +254,7 @@ func (r *RecordedRouteRepo) SaveCluster(ctx context.Context, routes []domain.Rec
 	if len(matches) != 0 {
 		var route domain.RecordedRouteID
 		if len(routes) == 0 {
-			if err := tx.QueryRow(ctx, `INSERT INTO recorded_routes DEFAULT VALUES RETURNING id`).Scan(&route); err != nil {
+			if err := tx.QueryRow(ctx, `INSERT INTO recorded_routes (activity_type) SELECT activity_type FROM recorded_route_tracks WHERE activity_id=$1 RETURNING id`, representative.UUID()).Scan(&route); err != nil {
 				return err
 			}
 		} else {

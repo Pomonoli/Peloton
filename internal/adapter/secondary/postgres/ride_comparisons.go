@@ -13,10 +13,15 @@ import (
 )
 
 func (r *ActivityRepo) ListSpeedDistance(ctx context.Context, rider domain.UserID, filter port.ActivityListFilter, year int) ([]port.SpeedDistancePoint, error) {
-	if filter.Type != "" && filter.Type != string(domain.ActivityTypeRide) {
+	sport := port.SportOrCycling(ctx)
+	if filter.Type != "" && filter.Type != string(sport) {
 		return nil, nil
 	}
-	filter.Type = string(domain.ActivityTypeRide)
+	filter.Type = string(sport)
+	limit := domain.CyclingMaxSpeedMps
+	if sport == domain.ActivityTypeRun {
+		limit = domain.RunningMaxSpeedMps
+	}
 	conditions, args := activityFilterConds(rider, filter, "")
 	where := strings.Join(conditions, " AND ") + communityReadSQL(ctx, "")
 	if year > 0 {
@@ -45,7 +50,7 @@ func (r *ActivityRepo) ListSpeedDistance(ctx context.Context, rider domain.UserI
 			return nil, fmt.Errorf("scan cycling distance and speed: %w", err)
 		}
 		speed := domain.ActivityAverageSpeed(&point.DistanceM, time.Duration(seconds)*time.Second)
-		if speed != nil && *speed <= domain.CyclingMaxSpeedMps {
+		if speed != nil && *speed <= limit {
 			point.ID, point.SpeedMps = domain.ActivityID(id), *speed
 			out = append(out, point)
 		}
@@ -58,7 +63,7 @@ const sharedRideWindowSQL = `tstzrange(a.start_time, a.end_time, '[]')`
 const sharedRideActivitiesSQL = `
 	FROM activities a
 	JOIN activity_sources src ON src.id = a.primary_stream_source_id AND src.activity_id = a.id
-	WHERE a.user_id = %s AND a.type = 'ride' AND NOT a.is_virtual AND a.deleted_at IS NULL
+	WHERE a.user_id = %s AND a.type = $8 AND NOT a.is_virtual AND a.deleted_at IS NULL
 		AND a.primary_stream_source_id IS NOT NULL
 		AND ((NOT a.hidden_by_admin AND NOT a.provider_restricted) OR a.user_id = $3)
 		AND ` + cyclingActivitySQL + ` AND ` + comparisonSourceSQL
@@ -89,7 +94,7 @@ func (r *ActivityRepo) ListSharedRidePairs(
 				f.source_id AS first_source, f.revision AS first_revision,
 				s.id AS second_id, s.title AS second_title, s.start_time AS second_start, s.end_time AS second_end,
 				s.source_id AS second_source, s.revision AS second_revision,
-				md5(concat_ws('|', 'v1', $7::text, f.source_id, f.revision, f.window, s.source_id, s.revision, s.window)) AS signature
+				md5(concat_ws('|', CASE WHEN $8 = 'ride' THEN 'v1' ELSE 'run:v1' END, $7::text, f.source_id, f.revision, f.window, s.source_id, s.revision, s.window)) AS signature
 			FROM (`+selection("$1")+`) f JOIN (`+selection("$2")+`) s ON f.window && s.window
 		)
 		SELECT p.first_id, p.first_title, p.first_start, p.first_end, p.first_source, p.first_revision,
@@ -99,7 +104,7 @@ func (r *ActivityRepo) ListSharedRidePairs(
 			ON c.first_activity_id = p.first_id AND c.second_activity_id = p.second_id
 				AND c.visibility = $6 AND c.signature = p.signature
 		ORDER BY p.first_start, p.first_id, p.second_start, p.second_id`,
-		first.UUID(), second.UUID(), viewer.UUID(), start, end, visibility, maskKey)
+		first.UUID(), second.UUID(), viewer.UUID(), start, end, visibility, maskKey, string(port.SportOrCycling(ctx)))
 	if err != nil {
 		return nil, fmt.Errorf("list overlapping rides: %w", err)
 	}
@@ -141,12 +146,13 @@ func (r *ActivityRepo) SaveSharedRidePair(ctx context.Context, pair port.SharedR
 		WHERE a.id = $1 AND b.id = $2 AND sa.id = $6 AND sb.id = $7
 			AND sa.heatmap_revision = $8 AND sb.heatmap_revision = $9
 			AND a.start_time = $10 AND a.end_time = $11 AND b.start_time = $12 AND b.end_time = $13
+			AND a.type = $14 AND b.type = $14
 		ON CONFLICT (first_activity_id, second_activity_id, visibility)
 		DO UPDATE SET signature = EXCLUDED.signature, proximity = EXCLUDED.proximity
 		WHERE shared_ride_cache.signature <> EXCLUDED.signature`,
 		pair.First.ID.UUID(), pair.Second.ID.UUID(), visibility, pair.Signature, proximity,
 		pair.First.Source.UUID(), pair.Second.Source.UUID(), pair.First.Revision, pair.Second.Revision,
-		pair.First.Start, pair.First.End, pair.Second.Start, pair.Second.End)
+		pair.First.Start, pair.First.End, pair.Second.Start, pair.Second.End, string(port.SportOrCycling(ctx)))
 	if err != nil {
 		return fmt.Errorf("cache shared ride pair: %w", err)
 	}

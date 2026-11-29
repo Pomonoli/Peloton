@@ -22,7 +22,7 @@ func (s *CommunityRecords) List(ctx context.Context, viewer domain.UserID) ([]do
 	if err != nil {
 		return nil, err
 	}
-	types := map[domain.ActivityType]bool{domain.ActivityTypeRide: true}
+	types := map[domain.ActivityType]bool{port.SportOrCycling(ctx): true}
 	seen := make(map[domain.RecordBucket]bool, len(rows))
 	for _, row := range rows {
 		types[row.Bucket.ActivityType] = true
@@ -45,7 +45,7 @@ func (s *CommunityRecords) Detail(ctx context.Context, viewer domain.UserID, buc
 	if viewer == (domain.UserID{}) {
 		return nil, port.NewActionError(port.ActionErrorForbidden, "Authentication required")
 	}
-	if !bucket.Valid() || domain.RemovedRecordDistance(bucket.WindowKind, bucket.WindowValue) {
+	if !bucket.Valid() || domain.RemovedRecordDistance(bucket.ActivityType, bucket.WindowKind, bucket.WindowValue) {
 		return nil, port.NewActionError(port.ActionErrorInvalid, "Invalid record category or window")
 	}
 	return s.Reader.ListCommunityRecords(port.WithCommunityViewer(ctx, viewer), &bucket)

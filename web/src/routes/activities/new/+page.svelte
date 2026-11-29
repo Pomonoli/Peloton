@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { activeSport } from '#lib/sport.js';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { clients } from '#lib/connect.js';
@@ -11,7 +12,7 @@
 	// Manual activity entry — posts to the REST endpoint, which feeds the same
 	// ingest → merge pipeline as imports (provider = "manual").
 
-	let type = $state('ride');
+	let type = $state<string>(activeSport());
 	let discipline = $state('');
 	let title = $state('');
 	let description = $state('');

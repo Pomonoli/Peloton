@@ -13,26 +13,29 @@ type RouteJob struct {
 }
 
 type RouteInput struct {
-	Source   domain.SourceID
-	Revision int64
-	Shared   bool
+	ActivityType domain.ActivityType
+	Source       domain.SourceID
+	Revision     int64
+	Shared       bool
 }
 
 type RouteTrack struct {
-	Activity domain.ActivityID
-	Source   domain.SourceID
-	Revision int64
-	LengthM  float64
-	Kind     domain.RecordedRouteKind
-	Track    domain.RecordedTrack
+	ActivityType domain.ActivityType
+	Activity     domain.ActivityID
+	Source       domain.SourceID
+	Revision     int64
+	LengthM      float64
+	Kind         domain.RecordedRouteKind
+	Track        domain.RecordedTrack
 }
 
 type RouteCandidate struct {
-	Activity  domain.ActivityID
-	Route     domain.RecordedRouteID
-	Rider     domain.UserID
-	StartTime time.Time
-	Track     domain.RecordedTrack
+	ActivityType domain.ActivityType
+	Activity     domain.ActivityID
+	Route        domain.RecordedRouteID
+	Rider        domain.UserID
+	StartTime    time.Time
+	Track        domain.RecordedTrack
 }
 
 type RouteMatch struct {

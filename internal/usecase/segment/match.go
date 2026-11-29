@@ -215,16 +215,19 @@ func (uc *MatchSegmentsForActivity) matchCandidates(
 	touched map[domain.SegmentID]struct{},
 ) []domain.SegmentEffort {
 	sections := [][2]int{{0, len(samples)}}
-	var validated domain.CyclingStream
-	if act.Type == domain.ActivityTypeRide {
+	var validated domain.MotionStream
+	if act.Type == domain.ActivityTypeRide || act.Type == domain.ActivityTypeRun {
 		sections = nil
-		validated = domain.ValidateCyclingStream(samples)
+		validated = domain.ValidateSportStream(samples, act.Type)
 		validated.Sections(func(start, end int) {
 			sections = append(sections, [2]int{start, end})
 		})
 	}
 	var efforts []domain.SegmentEffort
 	for _, seg := range candidates {
+		if seg.ActivityType != act.Type {
+			continue
+		}
 		polyline, err := seg.DecodedPolyline()
 		if err != nil {
 			uc.logger.Warn("skipping segment with undecodable polyline",
@@ -387,9 +390,16 @@ func (uc *MatchSegmentsForActivity) appendSectionEfforts(efforts []domain.Segmen
 	if seg.Source == domain.SegmentSourceStravaCatalog {
 		matches = domain.MatchRecordedSegment(samples[start:end], polyline)
 	} else {
-		matches = domain.MatchSegment(samples[start:end], polyline, seg.EffectiveTolerances(uc.tol))
+		tolerances := uc.tol
+		if act.Type == domain.ActivityTypeRun {
+			tolerances = domain.MatchTolerances{CorridorM: 12, StartToleranceM: 15, EndToleranceM: 15}
+		}
+		matches = domain.MatchSegment(samples[start:end], polyline, seg.EffectiveTolerances(tolerances))
 	}
 	for _, m := range matches {
+		if act.Type == domain.ActivityTypeRun && (m.ElapsedSeconds <= 0 || seg.DistanceM/m.ElapsedSeconds > domain.RunningMaxSpeedMps) {
+			continue
+		}
 		m.StartOffset += start
 		m.EndOffset += start
 		effort := uc.buildEffort(act, src, seg, samples, m)

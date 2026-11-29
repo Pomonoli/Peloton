@@ -84,6 +84,21 @@ try {
 	await appPage.locator('h1.home-title').waitFor();
 	await appPage.close();
 
+	await page.getByRole('button', { name: 'Profile menu', exact: true }).click();
+	await page.getByRole('link', { name: 'Peloton Run', exact: true }).click();
+	await page.waitForURL(origin + '/?sport=run');
+	const runningOpened = mobile.waitForEvent('page');
+	await cdp.send('PWA.launch', { manifestId: origin + '/' });
+	const runningApp = await runningOpened;
+	await runningApp.waitForURL(origin + '/?sport=run');
+	await runningApp.locator('html[data-sport="run"]').waitFor();
+	await runningApp.close();
+	await page.getByRole('button', { name: 'Profile menu', exact: true }).click();
+	await page.getByRole('link', { name: 'Peloton Cycling', exact: true }).click();
+	await page.waitForURL(origin + '/');
+	await page.goto(settingsURL);
+	await versionText.waitFor();
+
 	const shell = await mobile.request.get(settingsURL);
 	assert.match(shell.headers()['cache-control'], /no-cache/);
 	const asset = (await shell.text()).match(/\/_app\/immutable\/entry\/start\.[\w-]+\.js/)?.[0];

@@ -1,6 +1,6 @@
 # Peloton
 
-Peloton is an invite-only, self-hosted cycling platform for a small group of friends. Open **Social → Riders** to browse member profiles, rides, and cycling data, or **Social → Head-to-Head** to compare records and segment efforts. [Member visibility](docs/visibility-model.md)
+Peloton is an invite-only, self-hosted cycling and running platform for a small group of friends. Switch between **Peloton Cycling** and **Peloton Run** from the profile menu. Both environments use the same account and installed web app. Open **Social → Riders** or **Social → Runners** to browse member activity in the selected sport. [Member visibility](docs/visibility-model.md) · [Peloton Run](docs/peloton-run-implementation.md)
 
 ## Features
 
@@ -10,13 +10,14 @@ Peloton is an invite-only, self-hosted cycling platform for a small group of fri
 
 - **Waasland route planner.** Public route planning for climbs, cobbles, gravel and uninterrupted riding, up to 200 km, with wind, named places, direction preferences and GPX export. [Planner documentation](docs/waasland-planner.md)
 
-- **Garmin Connect sync.** Connect a Garmin Personal API key in **Settings → Connections → Garmin Connect** to import available cycling history and check for new rides. Use **Sync Now** to start a check yourself. Garmin rides without a usable recording are imported as summaries. [Garmin Connect setup](docs/garmin-connect.md)
-- **Optional Strava sync.** Connect an authorized Strava account, import cycling history, and check for new rides. Peloton combines matching Garmin, Strava, and file recordings into one ride. [Strava setup and access requirements](docs/strava-connect.md)
+- **Garmin Connect sync.** Connect a Garmin Personal API key in **Settings → Connections → Garmin Connect** to import available cycling and running history and check for new activities. Use **Sync Now** to start a check yourself. Garmin activities without a usable recording are imported as summaries. [Garmin Connect setup](docs/garmin-connect.md)
+- **Optional Strava sync.** Connect an authorized Strava account, import cycling and running history, and check for new activities. Peloton combines matching Garmin, Strava, and file recordings from the same sport into one activity. [Strava setup and access requirements](docs/strava-connect.md)
 - **File imports.** Upload FIT, GPX or TCX files from **Activities**. File imports work independently of Garmin.
 - **Shared segments.** Peloton discovers Strava segment definitions along imported GPS routes and caches them locally. **All Segments** shows the group catalog. **My Segments** filters it to segments you’ve completed. Each Local KOM leaderboard ranks members by their fastest valid effort, calculated from their Peloton rides. The catalog, leaderboards and activity details show average speed in km/h.
+- **Running analysis.** View pace in min/km, personal and community running records, dated training load, Local KOM efforts and running-only heatmaps, Territory and Favorite Routes. [Running calculations and limitations](docs/peloton-run-implementation.md)
 - **Cycling analysis.** Review ride statistics, elevation and sensor charts, personal records, training load and time in zone. Use the personal heatmap to see where you ride most often, or switch to Territory to see who has ridden the farthest in each area over the last 90 days. [Territory heatmap](docs/ride-analytics.md#territory-heatmap)
 
-Segment discovery uses the public Tailwind KOMpass map feed. Coverage varies by area, and provider changes, outages or request limits can prevent discovery. Peloton queries geographic bounds and matches the GPS tracks locally. Cached definitions remain available for local matching. Segment discovery needs a recorded GPS track. [Provider research](experiments/strava-segments/DYNAMIC_DISCOVERY.md)
+External cycling segment discovery uses the public Tailwind KOMpass map feed. Use native running segments for local running matches. Coverage varies by area, and provider changes, outages or request limits can prevent discovery. Peloton queries geographic bounds and matches the GPS tracks locally. Cached definitions remain available for local matching. Segment discovery needs a recorded GPS track. [Provider research](experiments/strava-segments/DYNAMIC_DISCOVERY.md)
 
 ## Install the web app
 

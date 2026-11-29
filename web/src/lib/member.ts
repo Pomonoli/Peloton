@@ -1,5 +1,6 @@
 import { error, redirect } from '@sveltejs/kit';
 import { signInURL } from '#lib/auth-navigation.js';
+import { sportHref } from '#lib/sport.js';
 import { m } from '#lib/paraglide/messages.js';
 
 export interface MemberView {
@@ -9,9 +10,9 @@ export interface MemberView {
 }
 
 export function memberURL(path: string, member?: MemberView | null) {
-	if (!member) return path;
+	if (!member) return sportHref(path);
 	const separator = path.includes('?') ? '&' : '?';
-	return `${path}${separator}member=${encodeURIComponent(member.username)}`;
+	return sportHref(`${path}${separator}member=${encodeURIComponent(member.username)}`);
 }
 
 export function personalDataURL(
@@ -40,7 +41,7 @@ export function memberLinks(member?: MemberView | null) {
 }
 
 export function memberProfile(member: MemberView) {
-	return `/u/${encodeURIComponent(member.username)}`;
+	return sportHref(`/u/${encodeURIComponent(member.username)}`);
 }
 
 export async function findMember(fetch: typeof globalThis.fetch, key: string) {

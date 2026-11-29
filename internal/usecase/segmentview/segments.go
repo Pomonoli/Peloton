@@ -55,6 +55,9 @@ func (s *Segments) Mine(ctx context.Context, userID domain.UserID, activityType 
 		offset = 0
 	}
 	var page MySegmentsPage
+	if sport := port.Sport(ctx); sport != "" {
+		activityType = string(sport)
+	}
 	if offset == 0 {
 		st, err := s.segments.UserSegmentStats(ctx, userID)
 		if err != nil {
@@ -151,7 +154,7 @@ func (s *Segments) Visible(ctx context.Context, viewer domain.UserID, id domain.
 		return domain.Segment{}, ErrUnavailable
 	}
 	seg, err := s.segments.GetSegment(ctx, id)
-	if err != nil {
+	if err != nil || (port.Sport(ctx) != "" && seg.ActivityType != port.Sport(ctx)) {
 		return domain.Segment{}, domain.ErrNotFound
 	}
 	if seg.Source == domain.SegmentSourceStravaCatalog {
@@ -172,6 +175,9 @@ func (s *Segments) List(ctx context.Context, viewer domain.UserID, f domain.Segm
 		return nil, 0, ErrUnavailable
 	}
 	f.Limit = clampLimit(f.Limit)
+	if sport := port.Sport(ctx); sport != "" {
+		f.ActivityTypes = []domain.ActivityType{sport}
+	}
 	segs, total, err := s.segments.ListSegments(ctx, viewer, f)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list segments: %w", err)
@@ -186,6 +192,9 @@ func (s *Segments) SearchBBox(ctx context.Context, viewer domain.UserID, box por
 	}
 	if box.MinLat > box.MaxLat || box.MinLon > box.MaxLon {
 		return nil, port.NewActionError(port.ActionErrorInvalid, "bounding box min must not exceed max")
+	}
+	if sport := port.Sport(ctx); sport != "" {
+		types = []domain.ActivityType{sport}
 	}
 	segs, err := s.segments.SearchSegmentsInBBox(ctx, viewer, box, types, includeInstance, clampLimit(limit))
 	if err != nil {

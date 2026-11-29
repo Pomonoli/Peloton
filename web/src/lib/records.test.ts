@@ -42,7 +42,7 @@ it('links exact record windows and formats their units', () => {
 	expect(recordWindow('duration', 3600)).toBe('1 hr');
 	expect(recordWindow('distance', 750)).toBe('750 m');
 	expect(recordWindow('distance', 5000)).toBe('5 km');
-	expect(recordValue({ ...cyclingDistance, activity_type: 'run' }, 157)).toBe('2:37 /km');
+	expect(recordValue({ ...cyclingDistance, activity_type: 'run' }, 157)).toBe('2:37 · 2:37 /km');
 	expect(recordValue(initial, 285)).toBe('285 W');
 	expect(recordValue({ ...initial, metric: 'speed' }, 10)).toBe('36 km/h');
 	expect(recordValue({ ...initial, metric: 'heart_rate' }, 180)).toBe('180 bpm');
@@ -152,4 +152,23 @@ it('orders distance and duration within record categories before unknown metrics
 		['heart_rate', 1200],
 		['future', 1200]
 	]);
+});
+
+it('uses running race distances and elapsed time for running records', () => {
+	const mile = {
+		activity_type: 'run',
+		metric: 'pace',
+		window_kind: 'distance',
+		window_value: 1609
+	};
+	expect(recordLabel(mile)).toContain('1 mile');
+	expect(recordLabel({ ...mile, window_value: 21097 })).toContain('Half marathon');
+	expect(recordLabel({ ...mile, window_value: 42195 })).toContain('Marathon');
+	expect(recordLabel({ ...mile, window_value: 400 })).toContain('400 m');
+	expect(recordValue(mile, 300)).toBe('8:03 · 5:00 /km');
+	expect(recordValue({ ...mile, window_value: 400 }, 300)).toBe('2:00 · 5:00 /km');
+	expect(recordValue(mile, 0)).toBe('—');
+	expect(recordValue({ ...mile, window_value: Infinity }, 300)).toBe('—');
+	expect(recordValue({ ...mile, metric: 'speed', window_kind: 'duration' }, 4)).toBe('4:10 /km');
+	expect(recordPath(mile)).toBe('/records/leaderboards/run/pace/distance/1609?sport=run');
 });

@@ -1,6 +1,7 @@
 package match
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -76,11 +77,11 @@ func TestClusterBucket_OnePerProviderConflict(t *testing.T) {
 }
 
 // TestClusterBucket_MustLink forces two records that would NOT otherwise match
-// (different sport, far apart) into one cluster.
+// (far apart in time and distance) into one cluster.
 func TestClusterBucket_MustLink(t *testing.T) {
 	a := SourceFeatures{Provider: "garmin", SportClass: "Ride",
 		StartUTC: time.Date(2026, 6, 2, 7, 0, 0, 0, time.UTC), DistanceM: 30000, MovingS: 3600, ElapsedS: 3700}
-	b := SourceFeatures{Provider: "strava", SportClass: "Run",
+	b := SourceFeatures{Provider: "strava", SportClass: "Ride",
 		StartUTC: time.Date(2026, 6, 2, 18, 0, 0, 0, time.UTC), DistanceM: 8000, MovingS: 2400, ElapsedS: 2450}
 
 	// Without constraint: separate.
@@ -175,5 +176,22 @@ func TestClusterBucket_OneSourcePerPoolNotPerProvider(t *testing.T) {
 	res = ClusterBucket([]Record{rec("a", f), rec("b", f)}, Constraints{}, DefaultOptions())
 	if len(res.Conflicts) != 1 {
 		t.Fatalf("no pools: %+v", res)
+	}
+}
+
+func TestClusterBucket_PelotonSportsCannotShareCluster(t *testing.T) {
+	first := Corpus()[0].A
+	first.SportClass = "ride"
+	second, generic := first, first
+	second.Provider, second.SportClass = "strava", "run"
+	generic.Provider, generic.SportClass = "upload", "workout"
+	records := []Record{rec("ride", first), rec("run", second), rec("generic", generic)}
+	for _, must := range [][][2]string{nil, {{"ride", "run"}}, {{"ride", "generic"}, {"generic", "run"}}} {
+		result := ClusterBucket(records, Constraints{MustLink: must}, DefaultOptions())
+		for _, group := range result.Clusters {
+			if slices.Contains(group.RecordIDs, "ride") && slices.Contains(group.RecordIDs, "run") {
+				t.Fatalf("mixed sports in %+v with constraints %+v", group, must)
+			}
+		}
 	}
 }

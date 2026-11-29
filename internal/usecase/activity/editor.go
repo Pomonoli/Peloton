@@ -60,7 +60,11 @@ func (uc *Editor) Update(ctx context.Context, userID domain.UserID, id domain.Ac
 
 	applyUserFields(&act, patch)
 	if patch.Gear != nil {
-		if err := uc.applyGear(ctx, &act, *patch.Gear); err != nil {
+		kind := act.Type
+		if patch.Overlay.Type != nil && patch.Overlay.Type.Value != nil {
+			kind = *patch.Overlay.Type.Value
+		}
+		if err := uc.applyGear(ctx, &act, kind, *patch.Gear); err != nil {
 			return domain.Activity{}, err
 		}
 	}
@@ -126,7 +130,7 @@ func applyUserFields(act *domain.Activity, p domain.ActivityPatch) {
 }
 
 // applyGear makes a user choice sticky (GearSetByUser) or hands it back to the merge.
-func (uc *Editor) applyGear(ctx context.Context, act *domain.Activity, g domain.GearEdit) error {
+func (uc *Editor) applyGear(ctx context.Context, act *domain.Activity, kind domain.ActivityType, g domain.GearEdit) error {
 	if uc.Gear == nil {
 		return ErrGearUnavailable
 	}
@@ -138,6 +142,9 @@ func (uc *Editor) applyGear(ctx context.Context, act *domain.Activity, g domain.
 		owned, err := uc.Gear.Get(ctx, act.UserID, *g.GearID)
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrGearNotFound, err)
+		}
+		if !owned.Kind.SupportsActivity(kind) {
+			return ErrGearNotFound
 		}
 		act.GearID = &owned.ID
 	}

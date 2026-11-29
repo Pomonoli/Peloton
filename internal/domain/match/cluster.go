@@ -101,7 +101,7 @@ func ClusterBucket(records []Record, c Constraints, opt Options) Result {
 	for _, p := range c.MustLink {
 		ai, aok := idx[p[0]]
 		bi, bok := idx[p[1]]
-		if aok && bok {
+		if aok && bok && !uf.conflictingPelotonSport(uf.find(ai), uf.find(bi)) {
 			uf.union(ai, bi, true)
 		}
 	}
@@ -177,7 +177,7 @@ func clusterApplyEdges(uf *unionFind, recs []Record, edges []clusterEdge, forbid
 			recordMinEdge(minEdge, ra, e.score)
 			continue
 		}
-		if uf.violatesForbidden(ra, rb, forbidden) {
+		if uf.conflictingPelotonSport(ra, rb) || uf.violatesForbidden(ra, rb, forbidden) {
 			continue
 		}
 		if uf.shareProvider(ra, rb) {
@@ -244,7 +244,8 @@ type unionFind struct {
 	parent    []int
 	rank      []int
 	providers []map[string]int // per-root: provider → member count
-	recIDs    [][]string       // per-root: member ids
+	sport     []string
+	recIDs    [][]string // per-root: member ids
 }
 
 func newUnionFind(recs []Record) *unionFind {
@@ -252,12 +253,16 @@ func newUnionFind(recs []Record) *unionFind {
 		parent:    make([]int, len(recs)),
 		rank:      make([]int, len(recs)),
 		providers: make([]map[string]int, len(recs)),
+		sport:     make([]string, len(recs)),
 		recIDs:    make([][]string, len(recs)),
 	}
 	for i, r := range recs {
 		uf.parent[i] = i
 		uf.providers[i] = map[string]int{r.identity(): 1}
 		uf.recIDs[i] = []string{r.ID}
+		if kind, _ := sportGroup(r.SportClass); kind == "ride" || kind == "run" {
+			uf.sport[i] = kind
+		}
 	}
 	return uf
 }
@@ -268,6 +273,10 @@ func (uf *unionFind) find(i int) int {
 		i = uf.parent[i]
 	}
 	return i
+}
+
+func (uf *unionFind) conflictingPelotonSport(a, b int) bool {
+	return uf.sport[a] != "" && uf.sport[b] != "" && uf.sport[a] != uf.sport[b]
 }
 
 // shareProvider reports whether two components share a provider pool (≤1 per pool).
@@ -315,6 +324,9 @@ func (uf *unionFind) union(i, j int, _ bool) int {
 		ri, rj = rj, ri
 	}
 	uf.parent[rj] = ri
+	if uf.sport[ri] == "" {
+		uf.sport[ri] = uf.sport[rj]
+	}
 	if uf.rank[ri] == uf.rank[rj] {
 		uf.rank[ri]++
 	}

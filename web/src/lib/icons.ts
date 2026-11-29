@@ -1,5 +1,7 @@
 // Icons are single multi-subpath `d` strings (24×24, stroked).
 export const icons = {
+	running:
+		'M16.5 5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z M5 9l4-3 4 1 3 4h4 M13 7l-3 6 5 3-2 5 M10 13l-4 5H2',
 	overview: 'M3 11.5 12 4l9 7.5 M5 10v10h5v-6h4v6h5V10',
 	activities: 'M8 6h13 M8 12h13 M8 18h13 M3.5 6h.01 M3.5 12h.01 M3.5 18h.01',
 	routes:

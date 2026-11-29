@@ -34,7 +34,11 @@ type RecordedRoutePoint struct {
 type RecordedTrack [][]RecordedRoutePoint
 
 func NewRecordedTrack(samples []StreamSample) (RecordedTrack, float64) {
-	track, length := CyclingGPSTrack(samples)
+	return NewSportRecordedTrack(samples, ActivityTypeRide)
+}
+
+func NewSportRecordedTrack(samples []StreamSample, sport ActivityType) (RecordedTrack, float64) {
+	track, length := SportGPSTrack(samples, sport)
 	if length < 300 {
 		return nil, 0
 	}
@@ -43,8 +47,12 @@ func NewRecordedTrack(samples []StreamSample) (RecordedTrack, float64) {
 
 // CyclingGPSTrack retains validated GPS positions, separating gaps and
 // measuring distance independently of the device odometer.
-func CyclingGPSTrack(samples []StreamSample) (track RecordedTrack, length float64) {
-	validated := ValidateCyclingStream(samples)
+func CyclingGPSTrack(samples []StreamSample) (RecordedTrack, float64) {
+	return SportGPSTrack(samples, ActivityTypeRide)
+}
+
+func SportGPSTrack(samples []StreamSample, sport ActivityType) (track RecordedTrack, length float64) {
+	validated := ValidateSportStream(samples, sport)
 	var line []RecordedRoutePoint
 	for i := 1; i < len(samples); i++ {
 		leg := validated.Legs[i]
@@ -56,10 +64,10 @@ func CyclingGPSTrack(samples []StreamSample) (track RecordedTrack, length float6
 			line = nil
 			continue
 		}
-		a, _ := cyclingPosition(samples[i-1])
-		b, _ := cyclingPosition(samples[i])
+		a, _ := recordingPosition(samples[i-1])
+		b, _ := recordingPosition(samples[i])
 		distance := haversineMeters(a.Lat, a.Lon, b.Lat, b.Lon)
-		if distance < 1 {
+		if distance < 1 || (sport == ActivityTypeRun && leg.DistanceM <= 0) {
 			continue
 		}
 		if len(line) == 0 {
@@ -83,7 +91,14 @@ func recordedPoint(p GeoPoint, s StreamSample, meters float64) RecordedRoutePoin
 }
 
 func (track RecordedTrack) Coverage() RouteCoverage {
+	return track.SportCoverage(ActivityTypeRide)
+}
+
+func (track RecordedTrack) SportCoverage(sport ActivityType) RouteCoverage {
 	out := newRouteCoverage()
+	if sport == ActivityTypeRun {
+		out.toleranceM = 20
+	}
 	for _, line := range track {
 		for i := 1; i < len(line); i++ {
 			a := routePosition(GeoPoint{Lat: line[i-1].Lat, Lon: line[i-1].Lon})

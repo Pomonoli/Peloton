@@ -226,7 +226,7 @@ func (c *Connections) importPage(ctx context.Context, state *domain.GarminSync, 
 }
 
 func (c *Connections) importRide(ctx context.Context, state *domain.GarminSync, session *domain.GarminSession, ride domain.GarminActivity) error {
-	if ride.ID == "" {
+	if ride.ID == "" || domain.GarminActivityType(ride.Type) == "" {
 		state.Skipped++
 		return nil
 	}

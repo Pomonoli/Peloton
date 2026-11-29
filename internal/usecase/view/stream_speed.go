@@ -8,10 +8,10 @@ import (
 	"github.com/opencairn-org/cairn-core/internal/port"
 )
 
-// ApplyCyclingStreamSpeed projects validated speeds into the requested chart
+// ApplySportStreamSpeed projects validated speeds into the requested chart
 // resolution. Continuous aggregates may otherwise average a GPS jump together
 // with valid samples. The raw recording remains available through file export.
-func ApplyCyclingStreamSpeed(ctx context.Context, repo port.StreamRepo, stream *domain.Stream) error {
+func ApplySportStreamSpeed(ctx context.Context, repo port.StreamRepo, stream *domain.Stream, sport domain.ActivityType) error {
 	if len(stream.Samples) == 0 {
 		return nil
 	}
@@ -30,7 +30,7 @@ func ApplyCyclingStreamSpeed(ctx context.Context, repo port.StreamRepo, stream *
 			return err
 		}
 	}
-	legs := domain.ValidateCyclingStream(raw.Samples)
+	legs := domain.ValidateSportStream(raw.Samples, sport)
 	if !legs.HasMotion {
 		return nil
 	}

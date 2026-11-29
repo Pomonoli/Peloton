@@ -10,7 +10,7 @@ import (
 )
 
 func canEstimateMovingTime(act *domain.Activity) bool {
-	return act.ElapsedDuration > 0 && (act.Type == domain.ActivityTypeRide || act.Type == domain.ActivityTypeWorkout)
+	return act.ElapsedDuration > 0 && (act.Type == domain.ActivityTypeRide || act.Type == domain.ActivityTypeRun || act.Type == domain.ActivityTypeWorkout)
 }
 
 func needsGPSMovingTime(act *domain.Activity, source domain.ActivitySource) bool {
@@ -21,11 +21,11 @@ func needsGPSMovingTime(act *domain.Activity, source domain.ActivitySource) bool
 	// and other provider summaries can carry authoritative moving time.
 	switch source.Provider {
 	case "garmin":
-		return act.Type == domain.ActivityTypeRide &&
+		return (act.Type == domain.ActivityTypeRide || act.Type == domain.ActivityTypeRun) &&
 			(source.Parsed.MovingDuration >= source.Parsed.ElapsedDuration ||
 				(source.Parsed.MovingDuration <= 0 && source.SourceWorkerName != "garmin-connect"))
 	case "upload":
-		return (act.Type == domain.ActivityTypeRide || source.Parsed.Type == domain.ActivityTypeWorkout) &&
+		return (act.Type == domain.ActivityTypeRide || act.Type == domain.ActivityTypeRun || source.Parsed.Type == domain.ActivityTypeWorkout) &&
 			source.Parsed.MovingDuration >= source.Parsed.ElapsedDuration
 	default:
 		return false
@@ -33,6 +33,13 @@ func needsGPSMovingTime(act *domain.Activity, source domain.ActivitySource) bool
 }
 
 func applyGPSMovingTime(act *domain.Activity, samples []domain.StreamSample) bool {
+	if act.Type == domain.ActivityTypeRun {
+		moving, ok := domain.EstimateRunningMovingTime(samples, act.ElapsedDuration)
+		if ok {
+			act.MovingDuration = moving
+		}
+		return ok
+	}
 	if moving, ok := domain.EstimateGPSMovingTime(samples, act.ElapsedDuration, nil); ok {
 		act.MovingDuration = moving
 		return true
@@ -111,7 +118,7 @@ func applySourceMovingTime(ctx context.Context, act *domain.Activity, source dom
 	if err != nil {
 		return err
 	}
-	if !applyGPSMovingTime(act, samples) && archive != nil {
+	if !applyGPSMovingTime(act, samples) && archive != nil && act.Type != domain.ActivityTypeRun {
 		moving, found, err := archive.GPXMovingTime(ctx, source)
 		if err != nil {
 			return err

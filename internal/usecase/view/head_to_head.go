@@ -87,7 +87,7 @@ func (h *HeadToHead) Compare(ctx context.Context, viewer domain.UserID, first, s
 		out.Segments = append(out.Segments, row)
 		out.SegmentScore.add(row.Winner)
 	}
-	out.Records, out.RecordScore = compareRecords(user.ID, records)
+	out.Records, out.RecordScore = compareRecords(user.ID, records, port.SportOrCycling(ctx))
 	return out, nil
 }
 
@@ -137,14 +137,14 @@ func compareSegment(s domain.SharedSegment) ComparedSegment {
 	}
 }
 
-func compareRecords(viewer domain.UserID, records []domain.MemberRecord) ([]ComparedRecord, ComparisonScore) {
+func compareRecords(viewer domain.UserID, records []domain.MemberRecord, sport domain.ActivityType) ([]ComparedRecord, ComparisonScore) {
 	buckets := make(map[domain.RecordBucket]ComparedRecord)
-	standard := besteffort.StandardRecordBuckets(domain.ActivityTypeRide)
+	standard := besteffort.StandardRecordBuckets(sport)
 	for _, bucket := range standard {
 		buckets[bucket] = ComparedRecord{Bucket: bucket}
 	}
 	for _, record := range records {
-		if domain.RemovedRecordDistance(record.Bucket.WindowKind, record.Bucket.WindowValue) {
+		if domain.RemovedRecordDistance(record.Bucket.ActivityType, record.Bucket.WindowKind, record.Bucket.WindowValue) {
 			continue
 		}
 		row := buckets[record.Bucket]

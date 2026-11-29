@@ -135,6 +135,9 @@ func ActivityAverageSpeed(distance *float64, moving time.Duration) *float64 {
 func (a *Activity) RecalculateAverageSpeed() {
 	// The activity row and its aggregates store durations in whole seconds.
 	a.Summary.AvgSpeedMps = ActivityAverageSpeed(a.Summary.DistanceM, a.MovingDuration.Truncate(time.Second))
+	if a.Type == ActivityTypeRun && a.Summary.AvgSpeedMps != nil && *a.Summary.AvgSpeedMps > RunningMaxSpeedMps {
+		a.Summary.AvgSpeedMps = nil
+	}
 }
 
 // IsDeleted reports whether the activity is soft-deleted.

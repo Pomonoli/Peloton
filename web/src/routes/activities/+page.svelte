@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { activeSport, loadSportFilters, saveSportFilters } from '#lib/sport.js';
+	const running = activeSport() === 'run';
 	import Icon from '#lib/components/Icon.svelte';
 	import FilterSheet from '#lib/components/FilterSheet.svelte';
 	import ActivityList from '#lib/components/ActivityList.svelte';
@@ -41,6 +43,20 @@
 			moreFilters: filter.moreFilters
 		};
 	}
+
+	// URL filters supplied by a deep link take precedence over the last view.
+	const filterStorageKey = untrack(
+		() => `activities.${data.user?.id ?? ''}.${data.member?.id ?? ''}`
+	);
+	if (
+		!['type', 'discipline', 'from', 'to', 'gear_id', 'sort'].some((key) =>
+			page.url.searchParams.has(key)
+		)
+	) {
+		const saved = loadSportFilters<ReturnType<typeof captureFilters>>(filterStorageKey);
+		if (saved) Object.assign(filter, saved);
+	}
+	$effect(() => saveSportFilters(filterStorageKey, captureFilters()));
 
 	export const snapshot: Snapshot<ReturnType<typeof captureFilters>> = {
 		capture: captureFilters,
@@ -149,6 +165,7 @@
 	// ---- upload ----
 	let dragOver = $state(false);
 	let uploading = $state(false);
+	let useSportHint = $state(false);
 	let uploadError = $state<string | null>(null);
 	let uploadOk = $state<string | null>(null);
 	let fileInput = $state<HTMLInputElement | null>(null);
@@ -163,6 +180,7 @@
 			for (const file of Array.from(files)) {
 				const fd = new FormData();
 				fd.append('file', file);
+				if (useSportHint) fd.set('type_hint', running ? 'run' : 'ride');
 				const res = await fetch('/api/activities/upload', { method: 'POST', body: fd });
 				if (!res.ok) {
 					uploadError = `${file.name}: ${(await res.text()).trim() || res.statusText}`;
@@ -283,6 +301,11 @@
 				}}
 			/>
 		</div>
+
+		<label class="flex min-h-11 items-center gap-2 text-sm text-quiet">
+			<input type="checkbox" bind:checked={useSportHint} />
+			{m.sport_upload_hint()}
+		</label>
 
 		{#if uploadError}
 			<div

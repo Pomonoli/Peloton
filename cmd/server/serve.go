@@ -388,7 +388,7 @@ func serveNewHTTPServer(ctx context.Context, cfg *config.Config, mux *http.Serve
 // A middleware that wraps the ResponseWriter must keep http.Flusher and
 // Unwrap, or server streams break.
 func serveHandlerChain(limiter *ipRateLimiter, mux http.Handler) http.Handler {
-	return metricsMiddleware(securityHeaders(rateLimitMiddleware(limiter, mux)))
+	return metricsMiddleware(securityHeaders(rateLimitMiddleware(limiter, rest.WithSportScope(mux))))
 }
 
 // serveClosable is anything runServe closes on shutdown (subscriptions, KV watchers).

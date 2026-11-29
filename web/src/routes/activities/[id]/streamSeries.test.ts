@@ -47,3 +47,14 @@ describe('buildSeries', () => {
 		expect(speed?.values).toEqual([10, null, 0]);
 	});
 });
+
+it('converts running charts to min/km and omits pace at stops and gaps', () => {
+	const xs = buildSeries(
+		stream({ speed: [4, 0, null, Number.NaN, Infinity], cadence: [180] }),
+		true
+	);
+	expect(xs.map((series) => [series.label, series.unit, series.values])).toEqual([
+		['Cadence', 'steps/min', [180]],
+		['Pace', 'min/km', [1000 / 60 / 4, null, null, null, null]]
+	]);
+});

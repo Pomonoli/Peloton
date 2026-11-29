@@ -18,6 +18,9 @@ func estimateTrainingStress(ctx context.Context, act *domain.Activity, athlete p
 	}
 	act.Summary.TSS, act.Summary.IntensityFactor = nil, nil
 	delete(act.MergeProvenance, domain.FieldGroupTrainingLoad)
+	if act.Type == domain.ActivityTypeRun {
+		return estimateRunningStress(ctx, act, athlete)
+	}
 	if act.Type != domain.ActivityTypeRide {
 		return nil
 	}
@@ -40,8 +43,22 @@ func estimateTrainingStress(ctx context.Context, act *domain.Activity, athlete p
 	return nil
 }
 
+func estimateRunningStress(ctx context.Context, act *domain.Activity, athlete port.AthleteProfileRepo) error {
+	var threshold float64
+	if athlete != nil && act.Summary.AvgHeartRateBpm != nil {
+		entries, err := athlete.ListEntries(ctx, act.UserID)
+		if err != nil {
+			return fmt.Errorf("load running threshold heart rate: %w", err)
+		}
+		threshold, _ = domain.NewAthleteProfile(entries).ValueAt(domain.AthleteRunThresholdHR, act.StartTime)
+	}
+	act.Summary.TSS, act.Summary.IntensityFactor = domain.EstimateRunningLoad(act.Summary, act.MovingDuration.Truncate(time.Second), threshold)
+	return nil
+}
+
 func (uc *RecomputeActivityFromSources) refreshTrainingStress(ctx context.Context, act *domain.Activity, sources []domain.ActivitySource) error {
 	canonical, _ := domain.CanonicalSources(sources)
+	canonical = trainingSourcesForSport(act.Type, canonical)
 	winner, _ := act.MergeProvenance.Winner(domain.FieldGroupTrainingLoad)
 	previous := act.Summary.TSS
 	act.Summary.TSS, act.Summary.IntensityFactor = nil, nil
@@ -140,4 +157,18 @@ func locateImportedStress(act *domain.Activity, canonical []domain.ActivitySourc
 		}
 	}
 	return importedStress{foundWinner: foundWinner, hasImported: hasImported, legacy: legacy}
+}
+
+// Explicit sport edits can deliberately reclassify an activity. An imported
+// score from a recording in the other sport must not follow that edit.
+func trainingSourcesForSport(kind domain.ActivityType, sources []domain.ActivitySource) []domain.ActivitySource {
+	out := make([]domain.ActivitySource, 0, len(sources))
+	for _, source := range sources {
+		if kind == domain.ActivityTypeRun && source.Parsed.Type != kind ||
+			kind == domain.ActivityTypeRide && source.Parsed.Type == domain.ActivityTypeRun {
+			continue
+		}
+		out = append(out, source)
+	}
+	return out
 }

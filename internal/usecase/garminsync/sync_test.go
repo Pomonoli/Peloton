@@ -230,7 +230,7 @@ func TestBackfillResumesAndIncrementalSyncSkipsExisting(t *testing.T) {
 	s := newScenario(t)
 	user := domain.UserID(uuid.New())
 	for i := 1; i <= pageSize+2; i++ {
-		s.remote.rides["a"] = append(s.remote.rides["a"], domain.GarminActivity{ID: fmt.Sprint(i)})
+		s.remote.rides["a"] = append(s.remote.rides["a"], domain.GarminActivity{Type: "cycling", ID: fmt.Sprint(i)})
 	}
 	s.remote.fail["a-4"] = &port.GarminRateLimit{RetryAfter: 4 * time.Minute}
 	s.remote.fail["a-7"] = port.ErrGarminNoFile
@@ -261,7 +261,7 @@ func TestBackfillResumesAndIncrementalSyncSkipsExisting(t *testing.T) {
 		t.Fatalf("unexpected history status: %+v", state)
 	}
 	started := *state.Watermark
-	s.remote.rides["a"] = append([]domain.GarminActivity{{ID: "13"}}, s.remote.rides["a"]...)
+	s.remote.rides["a"] = append([]domain.GarminActivity{{Type: "cycling", ID: "13"}}, s.remote.rides["a"]...)
 	s.run(false)
 	s.time = s.time.Add(time.Hour)
 	for range 3 {
@@ -278,8 +278,8 @@ func TestBackfillResumesAndIncrementalSyncSkipsExisting(t *testing.T) {
 func TestAccountIsolationReconnectionAndDisconnectDuringDownload(t *testing.T) {
 	s := newScenario(t)
 	a, b := domain.UserID(uuid.New()), domain.UserID(uuid.New())
-	s.remote.rides["a"] = []domain.GarminActivity{{ID: "1"}, {ID: "2"}}
-	s.remote.rides["b"] = []domain.GarminActivity{{ID: "1"}}
+	s.remote.rides["a"] = []domain.GarminActivity{{Type: "cycling", ID: "1"}, {Type: "cycling", ID: "2"}}
+	s.remote.rides["b"] = []domain.GarminActivity{{Type: "cycling", ID: "1"}}
 	s.connect(a, "test-A")
 	if _, err := s.Status(t.Context(), b); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("another user could read status: %v", err)
@@ -307,7 +307,7 @@ func TestAccountIsolationReconnectionAndDisconnectDuringDownload(t *testing.T) {
 	if state := s.repo.rows[a].state; !state.HistoryComplete || state.HistoryRides != 2 {
 		t.Fatalf("key replacement did not resume: %+v", state)
 	}
-	s.remote.rides["a"] = append([]domain.GarminActivity{{ID: "3"}}, s.remote.rides["a"]...)
+	s.remote.rides["a"] = append([]domain.GarminActivity{{Type: "cycling", ID: "3"}}, s.remote.rides["a"]...)
 	if err := s.SyncNow(t.Context(), a); err != nil {
 		t.Fatal(err)
 	}
@@ -330,9 +330,9 @@ func TestHistoryCursorSurvivesChangesOnNewerDays(t *testing.T) {
 	user := domain.UserID(uuid.New())
 	day := s.time.Truncate(24*time.Hour).AddDate(0, 0, -5)
 	s.remote.rides["a"] = []domain.GarminActivity{
-		{ID: "3", LocalDay: day.AddDate(0, 0, 1)},
-		{ID: "2", LocalDay: day},
-		{ID: "1", LocalDay: day},
+		{Type: "cycling", ID: "3", LocalDay: day.AddDate(0, 0, 1)},
+		{Type: "cycling", ID: "2", LocalDay: day},
+		{Type: "cycling", ID: "1", LocalDay: day},
 	}
 	s.remote.fail["a-1"] = errors.New("temporary download failure")
 	s.connect(user, "test-A")

@@ -83,7 +83,7 @@ func applyCyclingSummary(load summaryStreamReader, act *domain.Activity, sources
 		motion := domain.ValidateCyclingStream(samples)
 		act.Summary.DistanceM = domain.CyclingActivityDistance(samples, motion, sources[distanceIndex].Parsed.Summary.DistanceM)
 		if speedSource == distanceSource {
-			applyCyclingMaxSpeed(act, motion)
+			applyValidatedMaxSpeed(act, motion)
 			return nil
 		}
 	}
@@ -94,7 +94,7 @@ func applyCyclingSummary(load summaryStreamReader, act *domain.Activity, sources
 	if err != nil {
 		return err
 	}
-	applyCyclingMaxSpeed(act, domain.ValidateCyclingStream(samples))
+	applyValidatedMaxSpeed(act, domain.ValidateCyclingStream(samples))
 	return nil
 }
 
@@ -121,7 +121,7 @@ func sanitizeCyclingMaxSpeed(act *domain.Activity) {
 	}
 }
 
-func applyCyclingMaxSpeed(act *domain.Activity, motion domain.CyclingStream) {
+func applyValidatedMaxSpeed(act *domain.Activity, motion domain.MotionStream) {
 	if !motion.HasMotionIntervals() {
 		return
 	}

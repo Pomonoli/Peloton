@@ -1,13 +1,15 @@
 # Peloton project instructions
 
-Peloton is an invite-only, self-hosted cycling platform for a small group of friends. The responsive SvelteKit SPA is served by the Go application. See [PROJECT_PLAN.md](PROJECT_PLAN.md) for the current scope and validation priorities.
+Peloton is an invite-only, self-hosted cycling and running platform for a small group of friends. The responsive SvelteKit SPA is served by the Go application. See [PROJECT_PLAN.md](PROJECT_PLAN.md) for the current scope and validation priorities.
 
 ## Product and data
 
-- Keep **Social → Riders** and **Social → Head-to-Head**. Signed-in members can browse one another's available rides, profiles, and derived cycling data. Keep ownership checks for edits, original sources, and credentials.
+- Keep **Social → Riders** in Cycling, **Social → Runners** in Run, and **Social → Head-to-Head** in both. Signed-in members can browse one another's available profiles, activities, and derived data in the selected sport. Keep ownership checks for edits, original sources, and credentials.
 - Preserve geographic privacy zones, moderation, and provider restrictions. A sign-in is required for activity media and share links. [Member visibility](docs/visibility-model.md)
-- Preserve Garmin Connect Personal API import, optional Strava worker sync, and independent FIT, GPX, and TCX uploads. Matching and duplicate detection are scoped to the account that owns the recordings. [Garmin](docs/garmin-connect.md) · [Strava](docs/strava-connect.md)
-- Preserve segment timing, Local KOM, records, training analytics, and heatmaps. The Waasland planner offers public route planning and GPX export. [Planner](docs/waasland-planner.md)
+- Preserve Garmin Connect Personal API import, optional Strava worker sync, and independent FIT, GPX, and TCX uploads. Matching and duplicate detection are scoped to the account that owns the recordings. Source clusters cannot contain both a cycling and a running recording. [Garmin](docs/garmin-connect.md) · [Strava](docs/strava-connect.md)
+- Preserve segment timing, Local KOM, records, training analytics, and heatmaps. The Waasland planner offers public cycling route planning and GPX export. Recorded route discovery and exports use the active sport. [Planner](docs/waasland-planner.md)
+
+- Scope sport-specific read queries, derived writes and cache signatures to the sport. The app sends the sport with API requests. Keep cycling URLs and legacy API contracts compatible. [Multisport implementation](docs/peloton-run-implementation.md)
 
 ## Development
 

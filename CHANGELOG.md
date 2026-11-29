@@ -6,6 +6,13 @@ inherited Cairn release history.
 
 ## [Unreleased]
 
+### Added
+
+- Peloton Run with emerald accents and sport switching through the profile menu.
+- Running FIT, GPX, TCX, Garmin Connect and optional Strava imports.
+- Running pace, elapsed-time distance efforts, measured power, sport-specific heart-rate settings, training load, local segments, heatmaps, Territory, Favorite Routes and Head-to-Head.
+- Backend sport scoping for app queries, derived data and map caches. Running shoes and bicycles receive distance from their own sport.
+
 ## [1.0.0]
 
 The first stable release of Peloton is an invite-only, self-hosted cycling
