@@ -529,12 +529,15 @@ try {
 
 	await fit.click();
 	await elevation('1,700').waitFor();
-	await page.mouse.dblclick(box.x + box.width - 43, mapY);
+	// Fit leaves 40 px of padding. Anchor the zoom at the eastern endpoint
+	// so repeated clicks keep that track inside the finer viewport.
+	const easternTrackX = box.x + box.width - 39;
+	await page.mouse.dblclick(easternTrackX, mapY);
 	await elevation('1,025').waitFor();
 	assert.equal(await elevation('29').count(), 0);
 	const detailed = nextViewport();
 	for (let zoom = 0; zoom < 4 && calls.length === wideCalls; zoom++) {
-		await page.mouse.dblclick(box.x + box.width - 43, mapY);
+		await page.mouse.dblclick(easternTrackX, mapY);
 		await Promise.race([detailed, delay(600)]);
 	}
 	await detailed;
