@@ -39,6 +39,14 @@ func TestAPI_BorrowedRecordingsStayOutOfCompetition(t *testing.T) {
 				t.Fatal(err)
 			}
 			measured := importSportRecording(t, env, owner, sport, start.AddDate(0, 0, 1), time.Second)
+			// A copied primary route must not disqualify a measured source
+			// that already belongs to this same activity.
+			if _, err := env.app.Pipeline.BorrowFrom(scoped, pipeline.BorrowInput{
+				UserID: owner.userID, DonorID: ride.ActivityID, TargetID: measured.ActivityID,
+				Groups: []domain.FieldGroup{domain.FieldGroupGPSTrack},
+			}); err != nil {
+				t.Fatal(err)
+			}
 			other := importSportRecording(t, env, viewer, sport, start.AddDate(0, 0, 1), 2*time.Second)
 			target := manualFixture(t, env, owner, sport, start.AddDate(0, 0, 3), new(1200.0), 2*time.Minute, 2*time.Minute)
 			copied, err := env.app.Pipeline.BorrowFrom(scoped, pipeline.BorrowInput{

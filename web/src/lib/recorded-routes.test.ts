@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	mapLines,
 	previewPoints,
+	recordedRouteMessages,
 	recordedRoutePath,
 	riderName,
 	routeData,
@@ -78,4 +79,27 @@ describe('recorded routes', () => {
 		]);
 		expect(mapLines([])).toEqual([]);
 	});
+});
+
+it('uses the selected sport in recorded route content and accessible labels', () => {
+	const run = recordedRouteMessages(true);
+	const cycling = recordedRouteMessages(false);
+	expect([run.athlete(), run.leaderboard(), run.featured(), run.bestPerformance()]).toEqual([
+		'Runner',
+		'Runner leaderboard',
+		'Featured runner',
+		'Best pace'
+	]);
+	expect([
+		cycling.athlete(),
+		cycling.leaderboard(),
+		cycling.featured(),
+		cycling.bestPerformance()
+	]).toEqual(['Rider', 'Rider leaderboard', 'Featured rider', 'Best avg. speed']);
+	expect(run.countOne()).toBe('1 run');
+	expect(run.count({ count: 2 })).toBe('2 runs');
+	expect(cycling.countOne()).toBe('1 ride');
+	expect(cycling.count({ count: 2 })).toBe('2 rides');
+	expect(run.how()).toContain('same runner records it twice');
+	expect(cycling.how()).toContain('same rider records it twice');
 });

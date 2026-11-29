@@ -745,7 +745,7 @@ async function verifyFunctionalCorrections(page, colorScheme) {
 	await page.goto(origin + '/heatmap?sport=run');
 	const from = main.getByLabel('From date (UTC)', { exact: true });
 	const through = main.getByLabel('To date (inclusive, UTC)', { exact: true });
-	if (!(await from.isVisible())) await main.getByRole('button', { name: 'Filters' }).click();
+	await from.waitFor();
 	await from.fill('2026-12-31');
 	await Promise.all([
 		page.waitForResponse((response) => {

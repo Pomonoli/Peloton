@@ -100,7 +100,9 @@
 {#if !data.user}
 	<section class="surface mx-auto max-w-xl space-y-4 p-6 sm:p-10">
 		<h1 class="page-title">{APP_NAME}</h1>
-		<p class="text-sm text-quiet">{m.overview_public_summary()}</p>
+		<p class="text-sm text-quiet">
+			{running ? m.overview_public_summary_run() : m.overview_public_summary()}
+		</p>
 		<a href={sportHref('/login')} class="action action-primary">{m.menu_signin()}</a>
 	</section>
 {:else}

@@ -1059,5 +1059,6 @@
 	"member_running_data": "Running data",
 	"routes_recorded_map_label": "Recorded route map",
 	"activity_filter_fastest_pace": "Fastest average pace",
-	"heatmap_view_matching": "View matching activities"
+	"heatmap_view_matching": "View matching activities",
+	"overview_public_summary_run": "Running analytics, route discovery and runner comparisons."
 }

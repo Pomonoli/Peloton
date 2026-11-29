@@ -1,5 +1,12 @@
-import { describe, expect, it } from 'vitest';
-import { gearLabel, kindForType, pickerOptions, supportsActivityType, type GearView } from './gear';
+import { describe, expect, it, vi } from 'vitest';
+import {
+	gearLabel,
+	kindForType,
+	loadActivityGear,
+	pickerOptions,
+	supportsActivityType,
+	type GearView
+} from './gear';
 
 function g(over: Partial<GearView>): GearView {
 	return {
@@ -143,4 +150,34 @@ it('keeps shared equipment available and excludes only known incompatible sport 
 	expect(supportsActivityType('shoe', 'ride')).toBe(false);
 	expect(supportsActivityType('other', 'run')).toBe(true);
 	expect(supportsActivityType('other', 'ride')).toBe(true);
+});
+
+it('loads both sport inventories and tolerates an unavailable inventory', async () => {
+	const origin = 'https://peloton.test';
+	const kinds = { ride: 'GEAR_KIND_BIKE', run: 'GEAR_KIND_SHOE' };
+	const list = (fail: boolean) =>
+		vi.fn<typeof fetch>(async (_input, init) => {
+			const sport = new Headers(init?.headers).get('X-Peloton-Sport') as 'ride' | 'run';
+			if (fail && sport === 'run') return new Response(null, { status: 500 });
+			return Response.json({
+				gear: [
+					{ id: sport, kind: kinds[sport] },
+					{ id: 'shared', kind: 'GEAR_KIND_OTHER' }
+				]
+			});
+		});
+	const fetchBoth = list(false);
+	expect((await loadActivityGear(fetchBoth, origin, true)).map((gear) => gear.id)).toEqual([
+		'ride',
+		'shared',
+		'run'
+	]);
+	expect(fetchBoth.mock.calls).toHaveLength(2);
+	expect(
+		await Promise.all(fetchBoth.mock.calls.map(([, init]) => new Response(init?.body).json()))
+	).toEqual([{ includeRetired: true }, { includeRetired: true }]);
+	expect((await loadActivityGear(list(true), origin)).map((gear) => gear.id)).toEqual([
+		'ride',
+		'shared'
+	]);
 });

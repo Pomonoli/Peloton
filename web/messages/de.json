@@ -319,5 +319,6 @@
 	"garmin_summary_only": "Aktivitäten ohne aufgezeichnete Messpunkte: {count}",
 	"strava_connection_help": "Peloton liest Fahrten, Läufe und deren Messdaten aus Strava. Aktivitäten, die nur aus Strava importiert wurden, sind nur für dich sichtbar.",
 	"strava_oauth_scope_missing": "Erlaube Zugriff auf alle Strava-Aktivitäten, um auch Aktivitäten mit der Sichtbarkeit „Nur du“ zu importieren.",
-	"heatmap_view_matching": "Passende Aktivitäten ansehen"
+	"heatmap_view_matching": "Passende Aktivitäten ansehen",
+	"overview_public_summary_run": "Laufanalysen, Strecken entdecken und Läufer vergleichen."
 }

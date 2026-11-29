@@ -36,7 +36,7 @@ Activities and Heatmap use UTC calendar days. The selected end day is inclusive,
 
 Borrowed tracks remain available for viewing on activities. Record, Head-to-Head and local segment ranking reads require an independent eligible source, so historical copied efforts are filtered immediately without moving or deleting stored activities. Newly copied tracks do not generate competitive efforts.
 
-The Review queue reloads after a merge. A disposable PostgreSQL fixture linking three activities reproduced an obsolete suggestion: the server reattached the third activity’s suggestion to the surviving first activity, while attempting to keep it separate from the dissolved second activity returned 404.
+The Review queue reloads after a merge. A disposable PostgreSQL fixture linking three activities reproduced an obsolete suggestion. The server reattached the third activity’s suggestion to the surviving first activity, while attempting to keep it separate from the dissolved second activity returned 404.
 
 ## Upgrade and operations
 
