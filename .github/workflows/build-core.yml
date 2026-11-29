@@ -102,9 +102,9 @@ jobs:
           provenance=$(jq -er '.layers[] | select(.annotations["in-toto.io/predicate-type"] == "https://slsa.dev/provenance/v1") | .digest' "$proof_file")
           jq -e --arg commit "$COMMIT" --arg source "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --arg platform "${platform#sha256:}" '
             select(.predicateType == "https://slsa.dev/provenance/v1" and any(.subject[]; .digest.sha256 == $platform)) |
-            .predicate | select(.buildDefinition.externalParameters.request.root.request.args as $args |
-              $args["vcs:revision"] == $commit and $args["vcs:source"] == $source)
-          ' "$RUNNER_TEMP/oci/blobs/sha256/${provenance#sha256:}" > "$RUNNER_TEMP/build-provenance.json"
+            .predicate.buildDefinition.externalParameters.request.root.request.args |
+            .["vcs:revision"] == $commit and .["vcs:source"] == $source
+          ' "$RUNNER_TEMP/oci/blobs/sha256/${provenance#sha256:}"
           skopeo copy --override-os linux --override-arch amd64 "$layout" docker-daemon:peloton:release-candidate
           # Docker image stores report different kinds of image IDs. Hash the loaded config itself.
           config=$(jq -er '.config.digest' "$RUNNER_TEMP/oci/blobs/sha256/${platform#sha256:}")
@@ -138,7 +138,6 @@ jobs:
           path: |
             ${{ runner.temp }}/peloton.tar
             ${{ runner.temp }}/notes.md
-            ${{ runner.temp }}/build-provenance.json
           compression-level: 0
           overwrite: true
           retention-days: 7
@@ -200,6 +199,8 @@ jobs:
           actual=$(skopeo inspect --raw "docker://${IMAGE}:${TAG}" | sha256sum | cut -d' ' -f1)
           test "$expected" = "$actual"
           skopeo copy --all --preserve-digests "$layout" "docker://${IMAGE}:sha-${COMMIT}"
+          revision=$(skopeo inspect --raw "docker://${IMAGE}:sha-${COMMIT}" | sha256sum | cut -d' ' -f1)
+          test "$expected" = "$revision"
           printf 'digest=sha256:%s\n' "$actual" >> "$GITHUB_OUTPUT"
 
       - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
@@ -220,9 +221,6 @@ jobs:
         with:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.image.outputs.digest }}
-          # A retry runs from main. Sign the validated BuildKit predicate with the tagged source revision.
-          predicate-type: ${{ inputs.release-tag && 'https://slsa.dev/provenance/v1' || '' }}
-          predicate-path: ${{ inputs.release-tag && format('{0}/build-provenance.json', runner.temp) || '' }}
           push-to-registry: true
 
       - name: Generate the release SPDX SBOM
@@ -243,18 +241,11 @@ jobs:
           TAG: ${{ needs.candidate.outputs.version }}
           DIGEST: ${{ steps.image.outputs.digest }}
           IDENTITY: ${{ github.workflow_ref }}
-          RECOVERY_TAG: ${{ inputs.release-tag }}
           COMMIT: ${{ needs.candidate.outputs.commit }}
         run: |
           set -euo pipefail
           gh attestation verify "oci://${IMAGE}@${DIGEST}" --repo "$GH_REPO" \
-            --cert-identity "https://github.com/$IDENTITY" --format json > "$RUNNER_TEMP/attestation.json"
-          if [[ -n "$RECOVERY_TAG" ]]; then
-            jq -e --arg commit "$COMMIT" '
-              any(.[].verificationResult.statement.predicate.buildDefinition.externalParameters.request.root.request.args;
-                .["vcs:revision"] == $commit)
-            ' "$RUNNER_TEMP/attestation.json"
-          fi
+            --cert-identity "https://github.com/$IDENTITY"
           cat >> "$RUNNER_TEMP/notes.md" <<NOTES
 
           ### Container image
@@ -270,11 +261,13 @@ jobs:
           cosign verify ${IMAGE}@${DIGEST} \\
             --certificate-identity https://github.com/${IDENTITY} \\
             --certificate-oidc-issuer https://token.actions.githubusercontent.com
-          gh attestation verify oci://${IMAGE}@${DIGEST} --repo ${GH_REPO}
+          gh attestation verify oci://${IMAGE}@${DIGEST} --repo ${GH_REPO} \\
+            --cert-identity https://github.com/${IDENTITY}
           ~~~
 
-          The attached SPDX SBOM describes the published image. BuildKit attaches
-          build provenance and its SBOM to the OCI image index.
+          The attached SPDX SBOM describes the published image. The signed OCI
+          index includes the BuildKit SBOM and provenance for source commit
+          \`${COMMIT}\`. The GitHub attestation identifies the publishing workflow.
           NOTES
           release_flags=()
           if [[ "$TAG" == *-* ]]; then release_flags+=(--prerelease); fi
