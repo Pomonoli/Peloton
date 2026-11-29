@@ -311,11 +311,15 @@ func smallerIsBetterMetrics() []string {
 // activities with independent recordings.
 const canonicalPerformanceSourceSQL = `src.status <> 'detached' AND (src.provider <> 'strava' OR a.provider_restricted)`
 
+// competitiveSourceSQL also excludes borrowed streams, even when the copy
+// became the primary stream. An eligible alternate recording can still rank.
+const competitiveSourceSQL = canonicalPerformanceSourceSQL + ` AND src.provider <> '` + domain.DerivedActivityProvider + `'`
+
 // canonicalEffortSourceSQL also excludes stale or detached efforts.
 func canonicalEffortSourceSQL(e string) string {
 	return `EXISTS (SELECT 1 FROM activity_sources src
 		WHERE src.id = ` + e + `activity_source_id AND src.activity_id = a.id
-		  AND ` + canonicalPerformanceSourceSQL + `)`
+		  AND ` + competitiveSourceSQL + `)`
 }
 
 const recordDistanceSQL = "(b.window_kind <> 'distance' OR (b.window_value NOT IN (1610, 21100, 42200) AND (b.activity_type = 'run' OR b.window_value NOT IN (400, 1609, 21097, 42195))))"

@@ -266,7 +266,7 @@ const catalogRecordingSQL = `
 
 const catalogSourceSQL = ` recordings AS (
 			SELECT d.representative AS segment_id, e.id, e.user_id, e.elapsed_s, e.start_time, e.start_offset, e.activity_id,
-				e.activity_source_id, a.primary_stream_source_id, src.provider AS source_provider,
+				e.activity_source_id, a.primary_stream_source_id,
 				first_value(e.activity_source_id) OVER (
 					PARTITION BY e.segment_id, e.activity_id
 					ORDER BY (e.activity_source_id = a.primary_stream_source_id) DESC NULLS LAST, e.activity_source_id
@@ -279,11 +279,11 @@ const catalogRankSQL = `
 			JOIN segments s ON s.id = d.id
 			JOIN activities a ON a.id = e.activity_id
 			JOIN activity_sources src ON src.id = e.activity_source_id AND src.activity_id = a.id
-			WHERE a.deleted_at IS NULL AND ` + catalogVisibleActivity + ` AND ` + canonicalPerformanceSourceSQL + ` AND ` + catalogLocalEffortSQL + `
+			WHERE a.deleted_at IS NULL AND ` + catalogVisibleActivity + ` AND ` + competitiveSourceSQL + ` AND ` + catalogLocalEffortSQL + `
 		), traversals AS MATERIALIZED (
 			SELECT DISTINCT ON (e.segment_id, e.activity_id, e.start_time, e.start_offset)
 				e.segment_id, e.id, e.user_id, e.elapsed_s, e.start_time, e.activity_id,
-				e.activity_source_id, e.primary_stream_source_id, e.source_provider
+				e.activity_source_id, e.primary_stream_source_id
 			FROM recordings e
 			WHERE e.activity_source_id = e.canonical_source AND e.elapsed_s > 0 AND e.elapsed_s < 'Infinity'::float8
 			ORDER BY e.segment_id, e.activity_id, e.start_time, e.start_offset,
@@ -295,7 +295,7 @@ const catalogRankSQL = `
 			ORDER BY segment_id, user_id, elapsed_s, start_time, id
 		), personal_sources AS (
 			SELECT DISTINCT ON (segment_id, activity_id) segment_id, activity_id, count(*) AS attempts
-			FROM traversals WHERE user_id = $4 AND source_provider <> 'derived'
+			FROM traversals WHERE user_id = $4
 			GROUP BY segment_id, activity_id, activity_source_id, primary_stream_source_id
 			ORDER BY segment_id, activity_id, count(*) DESC,
 			         (activity_source_id = primary_stream_source_id) DESC NULLS LAST, activity_source_id

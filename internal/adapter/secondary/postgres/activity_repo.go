@@ -1189,6 +1189,11 @@ func activityFilterConds(
 	return conds, args
 }
 
+// Reevaluate historical run rows from the current summary inputs. Cycling
+// continues to use its stored speed for ordering and filtering.
+var activitySpeedSQL = "(CASE WHEN type <> 'run' THEN avg_speed_mps WHEN " +
+	runningPaceEligibleSQL("") + " THEN distance_m / NULLIF(moving_duration_s, 0) END)"
+
 // activityFilterRanges adds the bounded numeric ranges. A NULL column value
 // never matches (SQL comparison with NULL is not true), which is the intended
 // "unknown doesn't match" rule.
@@ -1200,7 +1205,7 @@ func activityFilterRanges(filter port.ActivityListFilter, add func(cond string, 
 		{"distance_m", filter.DistanceMinM, filter.DistanceMaxM},
 		{"elapsed_duration_s", filter.DurationMinS, filter.DurationMaxS},
 		{"elevation_gain_m", filter.ElevationMinM, filter.ElevationMaxM},
-		{"avg_speed_mps", filter.AvgSpeedMinMps, filter.AvgSpeedMaxMps},
+		{activitySpeedSQL, filter.AvgSpeedMinMps, filter.AvgSpeedMaxMps},
 		{"avg_heart_rate_bpm", filter.AvgHRMinBpm, filter.AvgHRMaxBpm},
 		{"avg_power_w", filter.AvgPowerMinW, filter.AvgPowerMaxW},
 	} {
@@ -1277,7 +1282,7 @@ func activitySortSQL(sort string) string {
 	case "elevation_desc":
 		return "elevation_gain_m DESC NULLS LAST"
 	case "speed_desc":
-		return "avg_speed_mps DESC NULLS LAST"
+		return activitySpeedSQL + " DESC NULLS LAST"
 	default: // "date_desc"
 		return "start_time DESC"
 	}
@@ -1454,6 +1459,9 @@ func (x *activityScanExtras) apply(a *domain.Activity) error {
 	a.Type = domain.ActivityType(x.typ)
 	a.ElapsedDuration = time.Duration(x.elapsedS) * time.Second
 	a.MovingDuration = time.Duration(x.movingS) * time.Second
+	if a.Type == domain.ActivityTypeRun {
+		a.RecalculateAverageSpeed()
+	}
 	a.MergeProvenance = prov
 	a.Privacy = domain.ActivityPrivacy(x.privacy)
 	if x.startPlace != nil {
@@ -1699,11 +1707,13 @@ func (r *ActivityRepo) CyclingWeeks(ctx context.Context, userID domain.UserID, s
 func (r *ActivityRepo) ActivitySportTotals(ctx context.Context, userID domain.UserID, filter port.ActivityListFilter) ([]port.ActivitySportTotals, error) {
 	conds, args := activityFilterConds(userID, filter, "")
 	where := strings.Join(conds, " AND ") + communityReadSQL(ctx, "") + sportReadSQL(ctx, "type")
+	paired := `CASE WHEN a.type = 'run' THEN (` + runningPaceEligibleSQL("a.") + `)
+		ELSE distance_m >= 0 AND distance_m < 'Infinity'::float8 AND moving_duration_s > 0 AND moving_duration_s <= elapsed_duration_s END`
 	rows, err := dbtx(ctx, r.pool).Query(ctx, `
 		SELECT type, count(*), COALESCE(sum(distance_m), 0), COALESCE(sum(moving_duration_s), 0),
-		       3.6 * sum(distance_m) FILTER (WHERE distance_m >= 0 AND distance_m < 'Infinity'::float8 AND moving_duration_s > 0 AND moving_duration_s <= elapsed_duration_s) /
-		       NULLIF(sum(moving_duration_s) FILTER (WHERE distance_m >= 0 AND distance_m < 'Infinity'::float8 AND moving_duration_s > 0 AND moving_duration_s <= elapsed_duration_s), 0)
-		FROM activities WHERE `+where+`
+		       3.6 * sum(distance_m) FILTER (WHERE `+paired+`) /
+		       NULLIF(sum(moving_duration_s) FILTER (WHERE `+paired+`), 0)
+		FROM activities a WHERE `+where+`
 		GROUP BY type ORDER BY count(*) DESC, type`, args...)
 	if err != nil {
 		return nil, err

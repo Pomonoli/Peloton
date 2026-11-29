@@ -20,8 +20,6 @@ const comparisonRidesSQL = `
 
 // Head-to-Head uses recorded local efforts. Derived sources may copy data
 // from another ride whose permissions cannot be inferred from this one.
-const comparisonSourceSQL = canonicalPerformanceSourceSQL + ` AND src.provider <> 'derived'`
-
 func (r *SegmentRepo) ListSharedSegments(ctx context.Context, viewer, first, opponent domain.UserID) ([]domain.SharedSegment, error) {
 	rows, err := dbtx(ctx, r.pool).Query(ctx, comparisonRidesSQL+`,
 		recordings AS (
@@ -38,7 +36,7 @@ func (r *SegmentRepo) ListSharedSegments(ctx context.Context, viewer, first, opp
 				AND (e.provider_effort_external_id IS NULL OR (
 					s.source <> 'strava_catalog' AND src.start_lat IS NOT NULL AND src.parsed @> '{"has_stream":true}'
 				))
-				AND `+comparisonSourceSQL+`
+				AND `+competitiveSourceSQL+`
 				AND (s.source = 'strava_catalog'
 					OR (s.source = 'native' AND (s.scope = 'instance' OR s.owner_user_id = $3))
 					OR (s.source = 'external' AND EXISTS (
@@ -79,7 +77,7 @@ func (r *BestEffortRepo) ListComparisonRecords(ctx context.Context, viewer, firs
 		JOIN best_efforts b ON b.activity_id = a.id AND b.user_id = a.user_id
 		JOIN activity_sources src ON src.id = b.activity_source_id AND src.activity_id = a.id
 		WHERE b.user_id IN ($1, $2) AND b.activity_type = $4
-			AND `+comparisonSourceSQL+`
+			AND `+competitiveSourceSQL+`
 			AND `+recordVariantSQL(ctx)+` AND `+recordDistanceSQL+` AND `+validRecordSQL+`
 			AND ((b.metric = 'pace' AND b.window_kind = 'distance')
 				OR (b.metric <> 'pace' AND b.window_kind = 'duration'))

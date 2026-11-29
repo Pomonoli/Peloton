@@ -18,17 +18,18 @@ func (r *ActivityRepo) ListSpeedDistance(ctx context.Context, rider domain.UserI
 		return nil, nil
 	}
 	filter.Type = string(sport)
+	eligible := `distance_m > 0 AND distance_m < 'Infinity'::float8
+		AND moving_duration_s > 0 AND moving_duration_s <= elapsed_duration_s`
 	limit := domain.CyclingMaxSpeedMps
 	if sport == domain.ActivityTypeRun {
-		limit = domain.RunningMaxSpeedMps
+		eligible, limit = runningPaceEligibleSQL("a."), domain.RunningMaxSpeedMps
 	}
 	conditions, args := activityFilterConds(rider, filter, "")
 	where := strings.Join(conditions, " AND ") + communityReadSQL(ctx, "")
 	rows, err := dbtx(ctx, r.pool).Query(ctx, `
 		SELECT id, title, start_time, distance_m, moving_duration_s
 		FROM activities a WHERE `+where+` AND `+cyclingActivitySQL+`
-			AND distance_m > 0 AND distance_m < 'Infinity'::float8
-			AND moving_duration_s > 0 AND moving_duration_s <= elapsed_duration_s
+			AND `+eligible+`
 			AND moving_duration_s <= 9223372036
 		ORDER BY start_time, id`, args...)
 	if err != nil {
@@ -60,7 +61,7 @@ const sharedRideActivitiesSQL = `
 	WHERE a.user_id = %s AND a.type = $8 AND NOT a.is_virtual AND a.deleted_at IS NULL
 		AND a.primary_stream_source_id IS NOT NULL
 		AND ((NOT a.hidden_by_admin AND NOT a.provider_restricted) OR a.user_id = $3)
-		AND ` + cyclingActivitySQL + ` AND ` + comparisonSourceSQL
+		AND ` + cyclingActivitySQL + ` AND ` + competitiveSourceSQL
 
 func (r *ActivityRepo) ListSharedRidePairs(
 	ctx context.Context, viewer, first, second domain.UserID, from, to time.Time, visibility int16, maskKey string,

@@ -124,3 +124,19 @@ func TestBuildSimilarGroup(t *testing.T) {
 		t.Fatal("PickLaps must take the richest source")
 	}
 }
+
+func TestSimilarRunRanksOnlyValidPace(t *testing.T) {
+	start := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
+	act := Activity{
+		Type: ActivityTypeRun, StartTime: start, MovingDuration: 25 * time.Minute, ElapsedDuration: 30 * time.Minute,
+		Summary: ActivitySummary{DistanceM: new(5000.0)},
+	}
+	group := BuildSimilarGroup(act, []SimilarActivity{
+		{Type: "run", StartTime: start.AddDate(0, 0, 1), DistanceM: new(5000.0), MovingS: 50, ElapsedS: 2000},
+		{Type: "run", StartTime: start.AddDate(0, 0, 2), DistanceM: new(5000.0), MovingS: 1600, ElapsedS: 1800},
+	})
+	if len(group.Rows) != 3 || group.Rows[1].PaceSPerKm != nil || group.Rows[1].AverageSpeedKmh != nil ||
+		group.BestSpeedKmh == nil || *group.BestSpeedKmh != 12 || group.CurrentRank != 1 {
+		t.Fatalf("similar run group ranked an invalid performance: %+v", group)
+	}
+}

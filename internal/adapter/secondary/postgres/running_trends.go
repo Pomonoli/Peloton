@@ -13,15 +13,11 @@ func (r *ActivityRepo) RunningTrends(ctx context.Context, userID domain.UserID, 
 	filter.Type = string(domain.ActivityTypeRun)
 	conds, args := activityFilterConds(userID, filter, "")
 	where := strings.Join(conds, " AND ") + communityReadSQL(ctx, "")
-	args = append(args, domain.RunningMaxSpeedMps)
-	maxSpeed := fmt.Sprintf("$%d", len(args))
 	rows, err := dbtx(ctx, r.pool).Query(ctx, `
 		WITH runs AS MATERIALIZED (
 			SELECT start_time AT TIME ZONE 'UTC' AS started, distance_m, moving_duration_s,
-				(distance_m > 0 AND distance_m < 'Infinity'::float8
-				 AND moving_duration_s > 0 AND moving_duration_s <= elapsed_duration_s
-				 AND distance_m / NULLIF(moving_duration_s, 0) <= `+maxSpeed+`) AS pace_eligible
-			FROM activities WHERE `+where+`
+				(`+runningPaceEligibleSQL("a.")+`) AS pace_eligible
+			FROM activities a WHERE `+where+`
 		), totals AS (
 			SELECT period, date_trunc(period, started) AS start, count(*) AS runs,
 				COALESCE(sum(distance_m) FILTER (WHERE distance_m >= 0 AND distance_m < 'Infinity'::float8), 0) AS distance_m,

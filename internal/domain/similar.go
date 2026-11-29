@@ -77,7 +77,14 @@ func ReferenceAsSimilar(a Activity, targetSegments int) SimilarActivity {
 
 func similarRow(sa SimilarActivity, current bool, target int) SimilarRow {
 	r := SimilarRow{SimilarActivity: sa, IsCurrent: current}
-	if speed := ActivityAverageSpeed(sa.DistanceM, time.Duration(sa.MovingS)*time.Second); speed != nil {
+	moving := time.Duration(sa.MovingS) * time.Second
+	var speed *float64
+	if ActivityType(sa.Type) == ActivityTypeRun {
+		speed = RunningAverageSpeed(sa.DistanceM, moving, time.Duration(sa.ElapsedS)*time.Second)
+	} else {
+		speed = ActivityAverageSpeed(sa.DistanceM, moving)
+	}
+	if speed != nil {
 		r.PaceSPerKm = new(1000 / *speed)
 		r.AverageSpeedKmh = new(3.6 * *speed)
 	}

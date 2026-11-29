@@ -142,7 +142,7 @@ func (h *DashboardHandlers) discoverHeatmap(w http.ResponseWriter, r *http.Reque
 	if raw := q.Get("rider"); raw != "" {
 		id, err := domain.ParseUUID[domain.UserID](raw)
 		if err != nil || id == (domain.UserID{}) {
-			http.Error(w, "Invalid rider", http.StatusBadRequest)
+			http.Error(w, "Invalid member", http.StatusBadRequest)
 			return
 		}
 		selected = id

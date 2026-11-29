@@ -222,6 +222,9 @@ func (uc *ComputeBestEffortsForSource) replaceLockedEfforts(ctx context.Context,
 }
 
 func (uc *ComputeBestEffortsForSource) computeSourceEfforts(ctx context.Context, act domain.Activity, src domain.ActivitySource, id domain.SourceID) ([]domain.BestEffort, bool, error) {
+	if src.Provider == domain.DerivedActivityProvider {
+		return nil, true, nil
+	}
 	stream, err := uc.streams.QueryStream(ctx, domain.StreamQuery{ActivitySourceID: id, Resolution: domain.StreamResolutionRaw})
 	if err != nil {
 		return nil, false, fmt.Errorf("read stream: %w", err)

@@ -119,7 +119,7 @@ func (h *HeadToHead) riders(ctx context.Context, viewer domain.UserID, first, se
 		riders[i] = rider
 	}
 	if riders[0].ID == riders[1].ID {
-		return out, port.NewActionError(port.ActionErrorInvalid, "Choose two distinct riders")
+		return out, port.NewActionError(port.ActionErrorInvalid, "Choose two distinct members")
 	}
 	return riders, nil
 }

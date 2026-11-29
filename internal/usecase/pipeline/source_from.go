@@ -137,7 +137,7 @@ func derivedSource(in BorrowInput, donor domain.Activity, copyStream bool, now t
 		ID:                  domain.SourceID(uuid.New()),
 		ActivityID:          in.TargetID,
 		UserID:              in.UserID,
-		Provider:            "derived",
+		Provider:            domain.DerivedActivityProvider,
 		ExternalID:          uuid.NewString(),
 		SourceWorkerName:    "derived",
 		SourceWorkerVersion: "1.0",

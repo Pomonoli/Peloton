@@ -35,7 +35,7 @@ const heatmapPrimarySQL = `
 
 const heatmapSourcesSQL = ` FROM activities a ` + heatmapPrimarySQL + `
 	JOIN activity_sources src ON src.activity_id = a.id
-		AND ` + canonicalPerformanceSourceSQL + ` AND src.provider <> 'derived'
+		AND ` + competitiveSourceSQL + `
 		AND (src.id = p.id OR src.parsed @> '{"has_stream":true}')`
 
 func (r *PerformanceHeatmapRepo) HeatmapActivities(ctx context.Context, member domain.UserID, filter port.ActivityListFilter) ([]port.HeatmapActivity, error) {

@@ -151,16 +151,20 @@ func (uc *MatchSegmentsForActivity) replaceMatches(ctx context.Context, in Input
 		return Result{}, nil, fmt.Errorf("load activity %s: %w", src.ActivityID, err)
 	}
 
+	touched, err := uc.priorMatchedSegments(ctx, in.ActivitySourceID)
+	if err != nil {
+		return Result{}, nil, err
+	}
+	if src.Provider == domain.DerivedActivityProvider {
+		return Result{SegmentsRanked: len(touched)}, touched, uc.segments.DeleteEffortsForSource(ctx, in.ActivitySourceID)
+	}
+
 	stream, err := uc.streams.QueryStream(ctx, domain.StreamQuery{
 		ActivitySourceID: in.ActivitySourceID,
 		Resolution:       domain.StreamResolutionRaw,
 	})
 	if err != nil {
 		return Result{}, nil, fmt.Errorf("read stream for %s: %w", in.ActivitySourceID, err)
-	}
-	touched, err := uc.priorMatchedSegments(ctx, in.ActivitySourceID)
-	if err != nil {
-		return Result{}, nil, err
 	}
 	if len(stream.Samples) == 0 {
 		// Wipe any prior efforts — a reimport that lost its stream should

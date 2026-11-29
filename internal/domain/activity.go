@@ -132,12 +132,30 @@ func ActivityAverageSpeed(distance *float64, moving time.Duration) *float64 {
 	return new(*distance / moving.Seconds())
 }
 
+// DerivedActivityProvider identifies copies of another activity's measurements.
+const DerivedActivityProvider = "derived"
+
+// RunningAverageSpeed uses the whole-activity moving interval and the same
+// speed ceiling as running stream validation.
+func RunningAverageSpeed(distance *float64, moving, elapsed time.Duration) *float64 {
+	if moving > elapsed {
+		return nil
+	}
+	speed := ActivityAverageSpeed(distance, moving)
+	if speed == nil || *speed <= 0 || *speed > RunningMaxSpeedMps {
+		return nil
+	}
+	return speed
+}
+
 func (a *Activity) RecalculateAverageSpeed() {
 	// The activity row and its aggregates store durations in whole seconds.
-	a.Summary.AvgSpeedMps = ActivityAverageSpeed(a.Summary.DistanceM, a.MovingDuration.Truncate(time.Second))
-	if a.Type == ActivityTypeRun && a.Summary.AvgSpeedMps != nil && *a.Summary.AvgSpeedMps > RunningMaxSpeedMps {
-		a.Summary.AvgSpeedMps = nil
+	moving := a.MovingDuration.Truncate(time.Second)
+	if a.Type == ActivityTypeRun {
+		a.Summary.AvgSpeedMps = RunningAverageSpeed(a.Summary.DistanceM, moving, a.ElapsedDuration.Truncate(time.Second))
+		return
 	}
+	a.Summary.AvgSpeedMps = ActivityAverageSpeed(a.Summary.DistanceM, moving)
 }
 
 // IsDeleted reports whether the activity is soft-deleted.

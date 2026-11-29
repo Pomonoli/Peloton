@@ -44,10 +44,11 @@ const routeAnchorData = `
 	JOIN activities a ON a.id = t.activity_id ` + currentRouteSource + `
 	WHERE rr.anchor_id IS NOT NULL AND a.type = rr.activity_type AND rr.activity_type = $13 AND ` + visibleRouteRideSQL
 
-const routeRideData = `
+var routeRideData = `
 	SELECT m.route_id, a.id, a.user_id, a.title, a.start_time, a.timezone,
 		CASE WHEN a.distance_m > 0 AND a.distance_m < 'Infinity'::float8 THEN a.distance_m END AS distance_m,
-		CASE WHEN a.distance_m > 0 AND a.distance_m < 'Infinity'::float8 AND a.moving_duration_s > 0
+		CASE WHEN CASE WHEN a.type = 'run' THEN (` + runningPaceEligibleSQL("a.") + `)
+			ELSE a.distance_m > 0 AND a.distance_m < 'Infinity'::float8 AND a.moving_duration_s > 0 END
 			THEN a.distance_m / a.moving_duration_s * 3.6 END AS speed_kmh
 	FROM recorded_route_matches m
 	JOIN recorded_routes route ON route.id = m.route_id
@@ -71,7 +72,7 @@ func (r *RecordedRouteRepo) List(ctx context.Context, viewer domain.UserID, q po
 	return r.summaries(ctx, viewer, domain.RecordedRouteID{}, q)
 }
 
-const routeSummariesSQL = `
+var routeSummariesSQL = `
 		WITH anchors AS (` + routeAnchorData + ` AND ($9::uuid IS NULL OR rr.id = $9)
 		), named AS (
 			SELECT anchors.*, COALESCE(place, CASE WHEN $13 = 'run' THEN 'Running' ELSE 'Cycling' END) ||

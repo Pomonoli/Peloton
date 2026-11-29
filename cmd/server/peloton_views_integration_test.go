@@ -192,6 +192,12 @@ func TestAPI_StatsYear(t *testing.T) {
 			checkRecords(read("&year=2024"), oldDistance, oldTime)
 			got := read("&year=2025")
 			checkRecords(got, newDistance, newTime)
+			var personal stats
+			routeJSON(t, owner, "/api/stats?sport="+string(tc.sport)+"&year=2025", &personal)
+			checkRecords(personal, newDistance, newTime)
+			if personal.Totals != got.Totals || len(personal.Trends) != len(got.Trends) {
+				t.Fatalf("personal and member year scopes differ: %+v / %+v", personal, got)
+			}
 			want := totals{Count: 2, Distance: 32 * tc.unit, Moving: 5400}
 			if got.Totals != want || len(got.Years) != 1 || got.Years[0].Year != 2025 || got.Years[0].totals != want ||
 				len(got.Sports) != 1 || got.Sports[0].Value != tc.sport || got.Sports[0].totals != want ||

@@ -407,7 +407,7 @@ const catalogEffortSQL = `
 		JOIN activity_sources src ON src.id = alt.activity_source_id AND src.activity_id = a.id
 		WHERE alt.segment_id = e.segment_id AND alt.activity_id = e.activity_id
 		  AND alt.activity_source_id <> e.activity_source_id
-		  AND ` + canonicalPerformanceSourceSQL + `
+		  AND ` + competitiveSourceSQL + `
 		  AND (s.source <> 'strava_catalog' OR (
 		       alt.provider_effort_external_id IS NULL AND alt.elapsed_s > 0 AND alt.elapsed_s < 'Infinity'::float8))
 		  AND (alt.activity_source_id = a.primary_stream_source_id OR (
@@ -423,7 +423,7 @@ const catalogLocalEffortSQL = `(s.source <> 'strava_catalog' OR (
 const canonicalSegmentSourceSQL = `EXISTS (
 	SELECT 1 FROM activity_sources src
 	WHERE src.id = e.activity_source_id AND src.activity_id = a.id
-	  AND ` + canonicalPerformanceSourceSQL + `
+	  AND ` + competitiveSourceSQL + `
 )`
 
 const segmentInstanceActivitySQL = sharedActivitySQL + ` AND ` + cyclingActivitySQL
