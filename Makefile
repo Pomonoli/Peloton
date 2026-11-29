@@ -243,12 +243,13 @@ proto-format: ## buf format in place
 proto-check: proto ## regenerate and fail if the committed Go stubs drifted
 	git diff --exit-code -- gen/proto
 
-# The proto contract is the public API (workers build against it).
+# The proto contract is the public API (workers build against it). A new GitHub
+# tag or branch has an all-zero before SHA, so compare against main in that case.
 proto-breaking: ## buf breaking against the last release or the pre-release baseline
 	base=$$(git describe --first-parent --tags --abbrev=0 --match 'v*' --exclude "$$(git describe --tags --exact-match --match 'v*' 2>/dev/null || true)" 2>/dev/null || true)
 	if [ -z "$$base" ]; then
 		base="$${PROTO_BASE:-}"
-		if [ -z "$$base" ]; then
+		if [ -z "$$base" ] || [[ "$$base" =~ ^0+$$ ]]; then
 			base=$$(git merge-base HEAD "origin/$(MAIN_BRANCH)" 2>/dev/null || true)
 			if [ -z "$$base" ] || [ "$$base" = "$$(git rev-parse HEAD)" ]; then
 				base=HEAD^
