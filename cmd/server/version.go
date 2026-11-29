@@ -24,15 +24,15 @@ var (
 // ldflags-injected values and falling back to embedded VCS info.
 func buildInfo() (version, commit, buildTime string) {
 	version, commit, buildTime = Version, Commit, BuildTime
-	if commit == "" || buildTime == "" {
+	if commit == "" || buildTime == "" || version == "dev" {
 		rev, when, modified := readVCSInfo()
 		if commit == "" && rev != "unknown" {
 			commit = rev
-			if len(commit) > 12 {
-				commit = commit[:12]
-			}
+		}
+		if version == "dev" && rev != "unknown" {
+			version += "-" + rev[:min(12, len(rev))]
 			if modified {
-				commit += "-dirty"
+				version += "-dirty"
 			}
 		}
 		if buildTime == "" && when != "unknown" {

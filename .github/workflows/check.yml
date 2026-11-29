@@ -1,7 +1,7 @@
 # Runs `make check`, the definition of green: proto drift, lint (Go + web), tests, coverage gates
 # (unit + Postgres integration suites), audit (govulncheck, licenses, tidy, npm audit, gitleaks), build and fleetlint.
 # Runs inside the build-base toolchain image (Go + Node + buf + local proto plugins), so no setup-* steps.
-# build-core.yml calls this workflow as the gate before it publishes an image from main or a v* tag.
+# build-core.yml calls this workflow as the gate on main and before it publishes a version tag.
 # Actions are pinned to commit SHAs; Renovate keeps the pins current.
 name: check
 on:
@@ -26,9 +26,9 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     container:
-      image: ghcr.io/opencairn-org/cairn-build-base:1
+      image: ghcr.io/opencairn-org/cairn-build-base:1@sha256:2dbbf47ed13d89ec27f8e7dd75322a926d7995727a1890dd42feff986bf9bab7
     # Throwaway TimescaleDB+PostGIS for the integration suite; same image as docker-compose.dev.yml.
     services:
       postgres:
@@ -83,6 +83,15 @@ jobs:
         env:
           PROTO_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: make check
+      - name: Repository-wide Go lint without reporting caps
+        run: golangci-lint run --max-issues-per-linter=0 --max-same-issues=0
+      - name: Chromium browser regressions
+        working-directory: web
+        run: |
+          npx playwright-core install --with-deps chromium
+          for suite in test:head-to-head test:heatmap test:views test:segment-detail test:routes test:ride-comparisons; do
+            npm run "$suite"
+          done
 
   # Weekly mutation testing of the domain package (merge engine, visibility); too slow for every PR.
   mutate:
@@ -90,7 +99,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     container:
-      image: ghcr.io/opencairn-org/cairn-build-base:1
+      image: ghcr.io/opencairn-org/cairn-build-base:1@sha256:2dbbf47ed13d89ec27f8e7dd75322a926d7995727a1890dd42feff986bf9bab7
     env:
       # The image pins GOTOOLCHAIN=local; follow go.mod's toolchain line instead.
       GOTOOLCHAIN: auto

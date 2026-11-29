@@ -4,6 +4,8 @@ Peloton is an invite-only, self-hosted cycling platform for a small group of fri
 
 ## Features
 
+- **Invite-only sharing.** Compare cycling records and segment efforts in Head-to-Head, see shared rides and crossed paths, and apply geographic privacy zones to shared maps. Browse Favorite Routes and recordings from riders who share with the group.
+
 - **Recorded routes.** Explore routes automatically discovered from repeat rides. Browse rider leaderboards, open a recording in the Route Planner, or export GPX. [Recorded routes](docs/recorded-routes.md)
 
 - **Waasland route planner.** Public route planning for climbs, cobbles, gravel and uninterrupted riding, up to 200 km, with wind, named places, direction preferences and GPX export. [Planner documentation](docs/waasland-planner.md)
@@ -16,6 +18,19 @@ Peloton is an invite-only, self-hosted cycling platform for a small group of fri
 
 Segment discovery uses the public Tailwind KOMpass map feed. Coverage varies by area, and provider changes, outages or request limits can prevent discovery. Peloton queries geographic bounds and matches the GPS tracks locally. Cached definitions remain available for local matching. Segment discovery needs a recorded GPS track. [Provider research](experiments/strava-segments/DYNAMIC_DISCOVERY.md)
 
+## Install the web app
+
+Open your Peloton HTTPS address in a supported browser. On Android and desktop
+Chromium, use **Install Peloton** or **Add to Home screen** in the browser menu.
+On iPhone or iPad, open the site in Safari and use **Share → Add to Home Screen**.
+Launch Peloton from the app icon and sign in if prompted. An installation
+uses its own browser or device session where the platform isolates app data.
+
+Peloton needs the running server for sign-in, rides, maps and analysis. If the
+connection drops, reconnect and retry. Normal deployments keep the same app
+URL. Reload or reopen the app to pick up the latest build. Find the version and
+source commit at the bottom of **Settings**.
+
 ## Run with Docker
 
 Install Docker Engine or Docker Desktop with the Docker Compose plugin. The repository’s Compose file supplies PostgreSQL with TimescaleDB and PostGIS, NATS with JetStream, and S3-compatible object storage. Build the Peloton image from the repository. It serves the web app and API from one container.
@@ -23,7 +38,12 @@ Install Docker Engine or Docker Desktop with the Docker Compose plugin. The repo
 ```sh
 git clone https://github.com/Pomonoli/Peloton.git
 cd Peloton
-docker build -f docker/Dockerfile.core -t peloton:local .
+git fetch --tags origin
+git switch --detach v1.0.0
+read -r version revision epoch < <(scripts/build-metadata.sh)
+docker build -f docker/Dockerfile.core -t peloton:local \
+  --build-arg "VERSION=$version" --build-arg "COMMIT=$revision" \
+  --build-arg "SOURCE_DATE_EPOCH=$epoch" .
 docker compose -f docker-compose.dev.yml up -d --wait postgres nats minio
 ```
 
@@ -57,6 +77,12 @@ docker run -d --name peloton --restart unless-stopped \
   -p 127.0.0.1:8080:8080 peloton:local
 ```
 
+The published release also provides a version tag and immutable digest for
+`ghcr.io/pomonoli/peloton`. See the [GitHub releases](https://github.com/Pomonoli/Peloton/releases)
+for availability, verification commands and the SPDX SBOM. The release image targets
+`linux/amd64`. To build an unreleased revision, use a clean `main` checkout with the
+same commands and omit the tag checkout.
+
 Open `http://localhost:8080`, sign in with the bootstrap admin account and change its temporary password. The bundled dependency stack uses development credentials and unauthenticated NATS. For a shared instance, secure the dependencies, keep their ports private, put Peloton behind an HTTPS reverse proxy, and set `CAIRN_HTTP_PUBLIC_BASE_URL` to the address members use. Use `docker run --rm peloton:local config help` to list settings. Existing configuration keys retain the `CAIRN_` prefix.
 
 Behind a reverse proxy, set `CAIRN_HTTP_TRUSTED_PROXIES` to a comma-separated
@@ -68,17 +94,17 @@ For the existing single-host deployment, see the [homelab operations guide](docs
 
 ### Update
 
-Back up the database and object storage, and keep the environment file and master encryption key. From the same checkout, pull and rebuild before replacing the application container.
+Back up the database and object storage, and keep the environment file and master encryption key. From the same checkout, fetch the desired release tag and repeat the stamped build
+above before replacing the application container. Use the same storage services
+and environment file.
 
 ```sh
-git pull --ff-only origin main
-docker build -f docker/Dockerfile.core -t peloton:local .
-docker compose -f docker-compose.dev.yml up -d --wait postgres nats minio
 docker stop peloton
-docker rm peloton
+docker rename peloton peloton-previous
 ```
 
-Repeat the `docker run` command above with the same environment file. Peloton applies pending migrations on startup with `CAIRN_DATABASE_AUTO_MIGRATE=true`. The Compose volumes hold the database and activity files. The removal of the legacy social and notification features uses the existing schema and preserves historical rows. Account verification and password-reset email still use the configured mail adapter.
+Repeat the `docker run` command above, then check `docker exec peloton cairn healthcheck --ready`.
+Keep the previous image until you have verified the upgrade and confirmed schema compatibility for rollback. Peloton applies pending migrations on startup with `CAIRN_DATABASE_AUTO_MIGRATE=true`. The Compose volumes hold the database and activity files. The removal of the legacy social and notification features uses the existing schema and preserves historical rows. Account verification and password-reset email still use the configured mail adapter.
 
 ### Rebuild cycling records
 
@@ -99,6 +125,14 @@ Garmin FIT imports use complete timer start and stop events or the device's time
 **Exclude downhills** reads a separate set of verified cycling speed and distance efforts. Peloton smooths altitude over 50 metres and requires continuous GPS and elevation through each eligible effort. An effort is excluded if it drops at least 3 metres at an average grade of at least 1.5%, or if 20% or more of the effort is on a sustained descent of at least 3%. The standard records remain available. Route comparisons use versioned GPS streams and refresh when an import or recovery changes the underlying recording.
 
 Climbing records report the most elevation gained within each continuous time window. Descents contribute zero gain, small altitude fluctuations are ignored, and recording gaps break the window.
+
+## Maintenance
+
+Peloton uses Semantic Versioning. Patch releases contain compatible fixes,
+minor releases add compatible functionality, and major releases may introduce
+incompatible changes. See the [changelog](CHANGELOG.md) for upgrade notes,
+[release conventions](CONTRIBUTING.md#releasing) for maintainers, and the
+[security policy](SECURITY.md) for private vulnerability reporting.
 
 ## Attribution and license
 

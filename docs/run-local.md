@@ -87,16 +87,16 @@ identically — only the packaging differs:
 ## Production image (single distroless binary)
 
 ```sh
-docker build -f docker/Dockerfile.core -t cairn .
+make dist IMAGE=peloton:local
 ```
 
-Three stages: build the SvelteKit static SPA (`npm run build:static`,
-adapter-static) → compile the Go server with `-tags embedweb`, embedding the SPA
-from `internal/adapter/primary/web/dist` → **`gcr.io/distroless/static-debian12:nonroot`**
-runtime (nonroot uid 65532, no shell, ca-certs + tzdata, ~56 MB). The resulting
+The build generates the TypeScript protobuf stubs, builds the SvelteKit static SPA (`npm run build:static`,
+adapter-static), and embeds it into the Go binary with `-tags embedweb`. The
+production base is `gcr.io/distroless/static-debian12:nonroot` (UID 65532,
+CA certificates and time zone data). The resulting
 `cairn serve` answers both `/cairn.v1.*` and `/` (the embedded UI with
-client-side-routing fallback). Point it at Postgres/NATS/MinIO via the same
-`CAIRN_*` env; no Node, no Caddy, no separate web deployment.
+client-side-routing fallback). Configure PostgreSQL, NATS and Silo using the
+same `CAIRN_*` settings. The image includes both the API and web app.
 
 The [build-core workflow](../.github/workflows/build-core.yml) uses the same
 Dockerfile. It generates Protobuf stubs in the build image with local Buf

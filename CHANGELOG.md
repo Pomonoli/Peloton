@@ -1,10 +1,41 @@
 # Changelog
 
-All notable changes to Cairn are documented here. The format follows
-[Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
-[Semantic Versioning](https://semver.org/). Dates are ISO-8601.
+This changelog follows [Keep a Changelog](https://keepachangelog.com/) and
+[Semantic Versioning](https://semver.org/). The 0.x entries preserve the
+inherited Cairn release history.
 
 ## [Unreleased]
+
+## [1.0.0]
+
+The first stable release of Peloton is an invite-only, self-hosted cycling
+platform for a small group of riders. The same responsive web app installs on
+supported Android, iOS and desktop browsers.
+
+- Import cycling history from Garmin Connect, optionally sync Strava through its
+  worker, and upload FIT, GPX and TCX files. Peloton merges matching sources
+  per rider and retains original recordings.
+- Explore rides, cycling statistics, personal records, training load and time
+  in zone. Compare segment efforts and Local KOM, or review Heatmaps and
+  Territory.
+- Discover recorded and Favorite Routes, plan rides in the Waasland Route
+  Planner, and export GPX. Compare riders in Head-to-Head and see shared rides
+  and crossed paths.
+- Share rides with signed-in invited members. Geographic privacy zones and
+  restrictions on original recordings still apply. The dedicated system admin
+  is excluded from rider views while regular riders with admin permissions
+  remain eligible.
+- Improved FIT and TCX timing, sensor handling, cycling records and rankings.
+  Hardened original-file storage, job recovery, readiness checks, rate limits
+  and private response caching.
+- Install the PWA from the browser, reopen deep links with an active session,
+  and retry when the connection or server returns. Settings shows the version
+  and source commit. The production image embeds the web app and runs as a
+  nonroot user.
+
+See the [homelab operations guide](docs/homelab-operations.md) for deployment,
+migration and rollback procedures. Historical record recomputation is
+described in the [data integrity audit](docs/finalization/phase-2-data-integrity.md).
 
 ## [0.7.4] — 2026-11-20
 

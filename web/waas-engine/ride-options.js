@@ -258,7 +258,9 @@ export function createRideOptions(WaasPlanner) {
 			if (error.name === 'AbortError')
 				throw new Error('The cycling router timed out. Please try again.', { cause: error });
 			if (error instanceof TypeError)
-				throw new Error('The cycling router is temporarily unavailable. Please try again.', { cause: error });
+				throw new Error('The cycling router is temporarily unavailable. Please try again.', {
+					cause: error
+				});
 			throw error;
 		} finally {
 			clearTimeout(timeout);

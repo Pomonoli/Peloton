@@ -99,7 +99,7 @@ is "this saves more developer time than it will cost over five years".
 ## Pull request process
 
 1. Fork, branch off `main`, push your branch to your fork.
-2. Open a PR against `opencairn-org/cairn-core:main`. Fill in the template.
+2. Open a PR against `Pomonoli/Peloton:main`. Fill in the template.
 3. CI must pass (`make check`). Maintainers won't review red PRs.
 4. Address review feedback by amending or pushing follow-up commits.
    We squash on merge, so commit-history-grooming on your branch is
@@ -192,3 +192,34 @@ for the responsible-disclosure process.
 
 This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md).
 By participating you agree to abide by its terms.
+
+## Releasing
+
+Use Semantic Versioning and a signed, annotated Git tag. From a clean
+up-to-date `main` checkout, review the tagged changelog section and make sure
+all checks and the production smoke test pass on the intended commit. Set
+`CAIRN_TEST_DATABASE_URL` to a disposable PostgreSQL instance with TimescaleDB
+and PostGIS while validating and signing.
+
+```sh
+make release V=v1.0.0
+git verify-tag v1.0.0
+git push origin refs/tags/v1.0.0
+gh run watch --exit-status
+gh release view v1.0.0 --repo Pomonoli/Peloton
+```
+
+Use the desired version in each command. The tag push starts the release
+workflow. The workflow checks the source, builds and tests an OCI archive,
+and publishes its exact image index to `ghcr.io/pomonoli/peloton`. The
+workflow then signs and attests the image digest and publishes a GitHub release
+with the SPDX SBOM. Confirm the tag, image revision and release refer to the
+same commit.
+
+If GHCR denies a push, give the Peloton repository Actions write access under
+the package's **Manage Actions access** settings. For public pulls, set the
+package visibility to **Public**. Repository Actions must allow the pinned
+actions and the release job's declared package, release, OIDC and attestation
+permissions. If using an external token to push a workflow change, it needs
+repository contents and workflow write access. Push release tags from a
+maintainer's authenticated Git session so the push triggers Actions.

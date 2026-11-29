@@ -2,18 +2,24 @@
 
 ## Supported versions
 
-The latest release (the newest `v*` tag and its `ghcr.io/opencairn-org/cairn-core` image). Older releases do not receive fixes.
+Use the latest stable Peloton release from [GitHub Releases](https://github.com/Pomonoli/Peloton/releases).
+Its container image uses `ghcr.io/pomonoli/peloton`. Builds from main identify
+themselves with a development version and commit.
 
 ## Reporting a vulnerability
 
-Please do not open a public issue. Report suspected vulnerabilities privately through GitHub's
-"Report a vulnerability" button on the Security tab, or by email to `security@johanneskueber.com`.
-You will get an acknowledgement within 7 days and a fix or a decision within 30.
+Send suspected Peloton vulnerabilities privately to the repository owner.
+Use **Report a vulnerability** on the GitHub Security tab when private reporting
+is enabled. If the button is unavailable, contact your Peloton instance operator privately. Include the affected version or commit and enough detail to reproduce
+the issue. Keep credentials and member data out of the report.
 
-Vulnerabilities in the provider workers belong to their own repositories (cairn-provider-strava,
-cairn-provider-garmin); vulnerabilities in Strava or Garmin services go to those vendors.
+[Peloton Security](https://github.com/Pomonoli/Peloton/security) · [Pomonoli on GitHub](https://github.com/Pomonoli)
+
+Report issues in upstream provider workers through the respective worker's
+security process. Report issues in Garmin or Strava services to those vendors.
 
 ## Verifying images
 
-Published images are signed keyless with cosign and carry SBOM and provenance attestations;
-see the header of `.github/workflows/build-core.yml` for the `cosign verify` command.
+Each release includes an image digest, keyless cosign signature, GitHub
+provenance attestation and SPDX SBOM. Use the verification commands in the
+release notes against the published digest.

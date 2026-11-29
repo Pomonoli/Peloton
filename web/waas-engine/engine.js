@@ -757,7 +757,11 @@ export function createPlanner(spines) {
 			point: climb.points.at(-1),
 			name: `${climb.name} · passage ${climb.passage} of ${climb.passages}`
 		}));
-		const rounded = route.points.map(([lat, lon, elevation]) => [lat.toFixed(6), lon.toFixed(6), elevation]);
+		const rounded = route.points.map(([lat, lon, elevation]) => [
+			lat.toFixed(6),
+			lon.toFixed(6),
+			elevation
+		]);
 		return writeGPX(title, description, [rounded], [...visits, ...passages]);
 	}
 

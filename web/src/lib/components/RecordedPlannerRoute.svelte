@@ -90,7 +90,7 @@
 		);
 		exportFailed = false;
 		try {
-			const { writeGPX } = await import('../../../static/waas-engine/gpx.js');
+			const { writeGPX } = await import('../../../waas-engine/gpx.js');
 			downloadGPX(writeGPX(name, '', segments), `peloton-route-${id}.gpx`);
 		} catch {
 			exportFailed = true;

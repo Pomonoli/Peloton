@@ -12,6 +12,7 @@
 		<meta id="app-theme-color" name="theme-color" content="#fbfdff" />
 		<script src="%sveltekit.assets%/appearance.js"></script>
 		<title>%sveltekit.env.APP_NAME%</title>
+		<meta name="apple-mobile-web-app-title" content="%sveltekit.env.APP_NAME%" />
 		<meta name="application-name" content="%sveltekit.env.APP_NAME%" />
 		<meta name="description" content="%sveltekit.env.APP_DESCRIPTION%" />
 		<meta property="og:site_name" content="%sveltekit.env.APP_NAME%" />
@@ -21,6 +22,17 @@
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover" class="bg-zinc-950 text-zinc-100">
+		<main id="startup-retry" hidden style="max-width: 32rem; margin: 12vh auto; padding: 0 1rem">
+			<h1>%sveltekit.env.APP_NAME%</h1>
+			<p>Peloton is taking longer than expected to load. Check your connection and try again.</p>
+			<a href="">Try again</a>
+		</main>
+		<script>
+			setTimeout(() => {
+				const recovery = document.getElementById('startup-retry');
+				if (recovery) recovery.hidden = false;
+			}, 10000);
+		</script>
 		<div style="display: contents">%sveltekit.body%</div>
 	</body>
 </html>

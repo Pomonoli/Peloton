@@ -1,5 +1,6 @@
 <script lang="ts">
 	import '../app.css';
+	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { afterNavigate, goto } from '$app/navigation';
 	import { APP_NAME } from '$app/env/public';
@@ -12,6 +13,23 @@
 	import type { IconName } from '#lib/icons.js';
 
 	let { children, data } = $props();
+	let offline = $state(false);
+
+	function checkConnectivity() {
+		offline = !navigator.onLine;
+	}
+
+	onMount(() => {
+		document.getElementById('startup-retry')?.remove();
+		checkConnectivity();
+		if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+			void navigator.serviceWorker
+				.register('/service-worker.js', { updateViaCache: 'none' })
+				.catch(() => {
+					// The application works without a service worker.
+				});
+		}
+	});
 
 	const viewedMember = $derived.by<MemberView | null>(() => {
 		if (page.data.viewedMember) return page.data.viewedMember;
@@ -276,6 +294,7 @@
 	</div>
 {/snippet}
 
+<svelte:window onoffline={checkConnectivity} ononline={checkConnectivity} />
 <LoadingBar />
 
 <a class="skip-link" href="#main-content">{m.skip_content()}</a>
@@ -424,6 +443,11 @@
 		{/if}
 
 		<main id="main-content" tabindex="-1" class="app-content">
+			{#if offline}
+				<p role="status" class="surface mb-3 px-3 py-2 text-sm text-quiet">
+					{m.connection_offline()}
+				</p>
+			{/if}
 			{#key member?.id}
 				{@render children()}
 			{/key}

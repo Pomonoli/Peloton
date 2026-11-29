@@ -55,7 +55,9 @@ PROTOC_GEN_OPENAPIV2_VERSION ?= v2.34.0
 # Tools are built with this module's toolchain: golangci-lint refuses code that targets a newer Go than it was built with.
 TOOLCHAIN := $(shell $(GO) env GOVERSION)
 
-LDFLAGS := -X main.Version=$(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+BUILD_METADATA := $(shell scripts/build-metadata.sh 2>/dev/null)
+LDFLAGS := -X main.Version=$(or $(word 1,$(BUILD_METADATA)),dev) -X main.Commit=$(word 2,$(BUILD_METADATA))
+IMAGE ?= peloton:local
 
 .PHONY: help tools proto-tools fmt lint vet test cover audit build dist check-fast check release tidy clean \
 	install mutate test-race test-integration test-db-up test-db-down web-deps web-lint web-check web-test web-cover web-audit web-build \
@@ -127,7 +129,9 @@ mutate: ## mutation testing of internal/domain (weekly in CI, not part of check)
 	gremlins unleash --threshold-efficacy $(MUTATION_MIN) ./internal/domain
 
 dist: ## the release image, locally (CI builds and pushes it in build-core.yml)
-	docker build -f docker/Dockerfile.core -t ghcr.io/opencairn-org/cairn-core:dev .
+	read -r version commit epoch < <(scripts/build-metadata.sh)
+	docker build -f docker/Dockerfile.core -t "$(IMAGE)" \
+		--build-arg "VERSION=$$version" --build-arg "COMMIT=$$commit" --build-arg "SOURCE_DATE_EPOCH=$$epoch" .
 
 check-fast: ## before every commit (< 30 s)
 	golangci-lint fmt --diff

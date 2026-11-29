@@ -1,7 +1,7 @@
-# Cairn core image — ONE distroless binary that serves the API + the web UI.
+# Peloton image — ONE distroless binary that serves the API + the web UI.
 #
 # Build context is the repo root:
-#   docker build -f docker/Dockerfile.core -t cairn .
+#   docker build -f docker/Dockerfile.core -t peloton:local .
 #
 # Stages:
 #   1. proto — generate the proto code (gen/ + web/src/lib/proto) OFFLINE using
@@ -32,6 +32,8 @@ RUN --mount=type=bind,source=api,target=/src/api \
 FROM ${BUILD_BASE} AS web
 
 WORKDIR /web
+ARG VERSION=dev
+ARG COMMIT
 COPY web/.npmrc web/package.json web/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm \
     --mount=type=secret,id=build_ca \
@@ -44,6 +46,7 @@ RUN --mount=type=bind,source=web,target=/source/web \
     --mount=from=proto,source=/src/web/src/lib/proto,target=/generated/proto \
     cp -a /source/web/. . \
     && cp -a /generated/proto src/lib/proto \
+    && if [ -n "${COMMIT}" ]; then export PELOTON_WEB_REVISION="${COMMIT}:${VERSION}"; fi \
     && npm run build:static
 
 # ---- stage 3: compile the Go binary with the SPA embedded ------------------
@@ -53,7 +56,7 @@ FROM ${BUILD_BASE} AS build
 ENV GOTOOLCHAIN=auto
 WORKDIR /src
 
-ARG VERSION=docker
+ARG VERSION=dev
 ARG COMMIT=
 ARG SOURCE_DATE_EPOCH
 # Go compiles the committed protobuf stubs and embeds the built SPA.
@@ -77,6 +80,15 @@ RUN --mount=type=bind,target=/src \
 # (tzdata is also embedded via time/tzdata, so quiet-hours parsing works even
 # on a scratch-like base.)
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+
+ARG VERSION=dev
+ARG COMMIT
+LABEL org.opencontainers.image.title="Peloton" \
+    org.opencontainers.image.description="Invite-only, self-hosted cycling platform" \
+    org.opencontainers.image.source="https://github.com/Pomonoli/Peloton" \
+    org.opencontainers.image.licenses="AGPL-3.0-only" \
+    org.opencontainers.image.version="${VERSION}" \
+    org.opencontainers.image.revision="${COMMIT}"
 
 COPY --from=build /out/cairn /usr/local/bin/cairn
 

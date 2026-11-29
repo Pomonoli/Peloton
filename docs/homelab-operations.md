@@ -19,18 +19,25 @@ docker compose exec -T app /usr/local/bin/cairn migrate version
 previous_image=$(docker inspect --format '{{.Image}}' "$(docker compose ps -q app)")
 docker image tag "$previous_image" "peloton:rollback-$(date +%Y%m%d-%H%M%S)"
 
-git switch main
-git pull --ff-only origin main
-revision=$(git rev-parse HEAD)
+git fetch --tags origin
+git verify-tag v1.0.0
+git switch --detach v1.0.0
+read -r version revision epoch < <(scripts/build-metadata.sh)
+test "$version" = v1.0.0
 docker compose build \
-  --build-arg "VERSION=$revision" \
+  --build-arg "VERSION=$version" \
   --build-arg "COMMIT=$revision" \
-  --build-arg "SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)" app
+  --build-arg "SOURCE_DATE_EPOCH=$epoch" app
 docker compose up -d --wait --wait-timeout 180 --no-deps --no-build --pull never app
 docker compose exec -T app /usr/local/bin/cairn healthcheck --ready
 docker compose exec -T app /usr/local/bin/cairn version
 docker compose logs --tail 80 app
 ```
+
+Run the example after the signed release is available and the maintainer's signing
+key is configured in Git. For a future release, substitute its tag. For a
+development build, use `git switch main` and `git pull --ff-only origin main`
+before reading the metadata. The local image can stay `peloton:latest`.
 
 The build needs the pinned toolchain, locked dependencies and registry access on the first build. If the builder uses a private TLS inspection CA, pass the approved PEM as the BuildKit `build_ca` secret. The runtime uses its standard trust store.
 
@@ -70,12 +77,30 @@ docker compose exec -T app /usr/local/bin/cairn healthcheck --ready
 
 If there is a separate Strava worker, stop it before the dependencies and start it after readiness returns. Use its actual Compose service and profile. Changes to Compose or the environment require `docker compose up -d` for the affected services to recreate them.
 
+## Current homelab configuration
+
+The owner reported that `peloton.jton.be` routes through Cloudflare Tunnel to
+the app's published port. The app, PostgreSQL, NATS and Silo all use
+`restart: unless-stopped` and Docker's local logging driver with `10m` and
+three files. PostgreSQL, Silo and the app were healthy, app readiness confirmed
+all three dependencies, and disk capacity was sufficient. The database,
+JetStream and Silo ports stay private. The public base URL is
+`https://peloton.jton.be`.
+
+The immediate peer is the shared Docker gateway at `192.168.32.1`. The owner
+is leaving `CAIRN_HTTP_TRUSTED_PROXIES` unset and has accepted shared
+per-IP rate-limiting and client-IP attribution. The homelab has no separate
+trusted-proxy network or managed backups. The owner has accepted the risk of
+permanent data loss if a persistent store fails or a migration is irreversible.
+
 ## Local configuration to verify
 
 ### Mandatory for the public origin
 
 - Set `CAIRN_HTTP_PUBLIC_BASE_URL` to the HTTPS origin riders use, without a path. This sets the Secure attribute on session cookies and supplies the origin for password resets, sign-in callbacks, share links and webhooks. Use Cloudflare's HTTPS redirect and an origin route restricted to the tunnel or the verified local proxy. Recreate the app after editing the environment, then test sign-in, a reset email, and a signed-in share link. Revert an incorrect change by restoring the previous working HTTPS origin and redirect configuration.
-- Set `CAIRN_HTTP_TRUSTED_PROXIES` to the CIDRs of the proxy connections that supply a verified forwarding chain. Use the procedure below. Recreate `app`, verify rate limits and audit attribution from two distinct clients, and confirm an untrusted peer cannot select its apparent client address. Revert by clearing the trust list and recreating the app. Per-IP accounting will temporarily group requests by proxy.
+- For a deployment with a verified, dedicated proxy peer, use that peer's
+  CIDR in `CAIRN_HTTP_TRUSTED_PROXIES`. The homelab should leave it unset and
+  continue to group requests by the Docker gateway.
 - Keep PostgreSQL (5432), NATS (4222 and 8222) and Silo (9000 and 9001) private. The app and local worker can use service DNS on an existing private Docker network. From the host, check `docker ps --format '{{.Names}} {{.Ports}}'` and verify the tunnel routes only the intended application origin. Use a loopback management binding where host tools need one. Recreate only the affected service after confirming its persistent mount, then check readiness and the worker connection. Restore a necessary private binding using its previous interface and port if connectivity breaks.
 - Preserve `CAIRN_AUTH_MASTER_ENCRYPTION_KEY` and `CAIRN_AUTH_SESSION_SECRET` during upgrades. Development values in `dev.env.example` and `docker-compose.dev.yml` are for local fixtures. Keep the production env file out of Git, with owner-only access, and keep provider keys in their documented configuration. After verifying a permanent administrator sign-in, remove `CAIRN_INSTANCE_BOOTSTRAP_ADMIN_EMAIL` and `CAIRN_INSTANCE_BOOTSTRAP_ADMIN_PASSWORD` from routine startup. Recreate `app` and verify sign-in again.
 
@@ -106,7 +131,7 @@ An enrolled Strava worker uses the documented NATS auth-callout setup and restri
 
 ### Cloudflare and origin proxy settings
 
-Keep Cache Rules in bypass mode for the hostname unless you explicitly allowlist static assets. In particular, bypass `/api/*`, `/cairn.v1.*/*`, `/auth/*`, `/oauth/*`, `/share/*`, `/content/*` and operational paths in any rule that could cache them. Remove response-header overrides that make authenticated data cacheable. Verify an authenticated private read and the same request signed out. Static hashed assets and the explicitly public Waasland dataset can use normal caching. Ensure external webhooks reach their specific routes and keep their provider checks. Use a private network or access rules for management endpoints without adding a challenge to provider webhooks.
+Keep Cache Rules in bypass mode for the hostname unless you explicitly allowlist static assets. In particular, bypass `/api/*`, `/cairn.v1.*/*`, `/auth/*`, `/oauth/*`, `/share/*`, `/content/*` and operational paths in any rule that could cache them. Remove response-header overrides that make authenticated data cacheable. Verify an authenticated private read and the same request signed out. Only explicitly public assets and the public Waasland dataset should use normal caching. Revalidate document responses, `/manifest.webmanifest`, `/service-worker.js` and `/_app/version.json` on each request. Serve existing `/_app/immutable/*` content with long-lived caching, and preserve the origin's `no-store` on missing assets. Where Cloudflare compresses static responses, check `Vary: Accept-Encoding` and fetch an asset through both the public hostname and the origin. Ensure external webhooks reach their specific routes and keep their provider checks. Use a private network or access rules for management endpoints without adding a challenge to provider webhooks.
 
 Allow at least 65 MiB of request body for the app's 64 MiB activity limit and multipart overhead. Attachments are limited to 32 MiB per file. Verify the Cloudflare plan limit and any downstream limit. Increase `CAIRN_HTTP_READ_TIMEOUT` above the 30-second default only if a legitimate slow upload requires it. Check origin proxy read timeouts against streaming Connect responses and disable buffering for streams if your local proxy buffers them. Validate in a real browser with a long-lived event stream and a near-limit test file. If a proxy override breaks uploads or streaming, restore the previous rule and retest. Apply a stricter Content Security Policy in report-only mode first and exercise sign-in, maps, terrain, routing and downloads before enforcing it.
 

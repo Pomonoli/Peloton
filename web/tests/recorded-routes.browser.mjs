@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { WaasRouteMetrics } from '../static/waas-engine/route-metrics.js';
+import { WaasRouteMetrics } from '../waas-engine/route-metrics.js';
 import { chromium } from 'playwright-core';
 
 const originalGPX =

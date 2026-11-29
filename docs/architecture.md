@@ -1,5 +1,7 @@
 # Peloton architecture
 
+This architecture reference records the inherited Cairn provider and worker design used by Peloton. Browser-facing product documentation is in the [Peloton README](../README.md).
+
 Deeper architecture reference for the layers that `README.md` and the ADRs in
 `docs/adr/` only touch on briefly. If you are implementing the NATS-based async layer, the worker
 integration, or the blob storage, this is the spec document.

@@ -3,6 +3,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import { m } from '#lib/paraglide/messages.js';
 	import { page } from '$app/state';
+	import { APP_NAME } from '$app/env/public';
 	import PrivacyZonesSettings from '#lib/components/PrivacyZonesSettings.svelte';
 	import LocaleSwitcher from '#lib/components/LocaleSwitcher.svelte';
 	import { locales } from '#lib/paraglide/runtime.js';
@@ -54,6 +55,16 @@
 	let units = $state(prefs.units);
 	let saved = $state(false);
 	let error = $state<string | null>(null);
+
+	let build = $state<{ version: string; commit: string } | null>(null);
+	onMount(async () => {
+		try {
+			const response = await fetch('/api/version', { signal: AbortSignal.timeout(5000) });
+			if (response.ok) build = await response.json();
+		} catch {
+			// Build details are optional when the server is unavailable.
+		}
+	});
 
 	let quota = $state<{ used: number; limit: number; unlimited: boolean } | null>(null);
 	onMount(async () => {
@@ -270,6 +281,14 @@
 			<AuthorizedApps />
 		</div>
 	</div>
+	<footer class="mt-6 text-center text-xs text-quiet">
+		{#if build?.version}
+			<p>{m.settings_peloton_version({ name: APP_NAME, version: build.version })}</p>
+			{#if build.commit}
+				<p class="mt-1 break-all">{m.settings_peloton_revision({ commit: build.commit })}</p>
+			{/if}
+		{/if}
+	</footer>
 </div>
 
 <style>

@@ -3,7 +3,7 @@
 	import { APP_NAME } from '$app/env/public';
 	import { page } from '$app/state';
 	import { m } from '#lib/paraglide/messages.js';
-	import { refreshAll, goto } from '$app/navigation';
+	import { goto } from '$app/navigation';
 	import {
 		confirmSecondFactor,
 		loginWithPasskey,
@@ -20,12 +20,12 @@
 	let challengeBusy = $state(false);
 	let challengeError = $state<string | null>(null);
 	async function finishSecondFactor() {
+		const destination = nextDest;
 		challengeBusy = true;
 		challengeError = null;
 		try {
 			await confirmSecondFactor(challenge);
-			await refreshAll();
-			await goto(nextDest).catch(() => location.assign(nextDest));
+			await goto(destination, { invalidateAll: true }).catch(() => location.assign(destination));
 		} catch (e) {
 			challengeError = (e as Error).message;
 		} finally {
@@ -45,6 +45,7 @@
 			setPasswordError = 'The passwords do not match.';
 			return;
 		}
+		const destination = nextDest;
 		setPasswordBusy = true;
 		setPasswordError = null;
 		try {
@@ -58,12 +59,11 @@
 			if (out.challenge) {
 				// The account also needs its passkey: continue on the challenge step.
 				await goto(
-					`/login?challenge=${encodeURIComponent(out.challenge)}&next=${encodeURIComponent(nextDest)}`
+					`/login?challenge=${encodeURIComponent(out.challenge)}&next=${encodeURIComponent(destination)}`
 				);
 				return;
 			}
-			await refreshAll();
-			await goto(nextDest).catch(() => location.assign(nextDest));
+			await goto(destination, { invalidateAll: true }).catch(() => location.assign(destination));
 		} catch (e) {
 			setPasswordError = (e as Error).message;
 		} finally {
@@ -74,13 +74,14 @@
 	let passkeyBusy = $state(false);
 	let passkeyError = $state<string | null>(null);
 	async function signInWithPasskey() {
+		const destination = nextDest;
 		passkeyBusy = true;
 		passkeyError = null;
 		try {
 			await loginWithPasskey();
-			await refreshAll();
+
 			// goto rejects non-SvelteKit paths; fall back to a full load.
-			await goto(nextDest).catch(() => location.assign(nextDest));
+			await goto(destination, { invalidateAll: true }).catch(() => location.assign(destination));
 		} catch (e) {
 			passkeyError = (e as Error).message;
 		} finally {

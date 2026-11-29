@@ -11,17 +11,15 @@
 #   * It also carries Go + Node so the SPA build and both Go binaries compile in
 #     the same pinned environment.
 #
-# Built + pushed by .github/workflows/build-base.yml (or manually, below). Bump
-# the tag when a pinned tool version changes — AND the matching `:1` refs in
-# docker/Dockerfile.core, the cairn-provider-strava repo's Dockerfile/CI, and
-# the CI `container:` blocks:
-#   docker build -f docker/Dockerfile.build-base \
-#     -t ghcr.io/opencairn-org/cairn-build-base:1 .
+# Peloton validates this inherited source recipe without publishing it.
+# The core image and check jobs use a verified upstream build-base digest.
+# Local recipe builds can use a local tag:
+#   docker build -f docker/Dockerfile.build-base -t peloton-build-base:local .
 #
 # Consumers:
 #   * docker/Dockerfile.core — `FROM ${BUILD_BASE}` build stage, runs `make
 #     proto` in-image.
-#   * .github/workflows/{check,build-core}.yml — the check jobs run
+#   * .github/workflows/check.yml — the check jobs run
 #     their steps inside this image (jobs.<id>.container).
 #   * cairn-provider-strava (separate repo) — `FROM ${BUILD_BASE}` build stage
 #     + CI container. Its proto stubs are committed, so it runs no `make proto`.

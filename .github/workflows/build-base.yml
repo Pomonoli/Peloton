@@ -1,132 +1,28 @@
-name: Build & push build-base toolchain image
+name: Validate the build toolchain
 
-# Builds docker/Dockerfile.build-base — the ONE shared toolchain image (Go +
-# Node + buf + LOCAL proto plugins + protoc) that every other build uses:
-#   * docker/Dockerfile.core references it as its `FROM ${BUILD_BASE}` build
-#     stage (and runs `make proto` in-image, fully offline — no buf.build / BSR
-#     rate limits).
-#   * The check job (check.yml: make check) runs its steps INSIDE this image
-#     (jobs.<id>.container), so they need no setup-go/-node/buf.
-#   * cairn-provider-strava (a separate repo) pulls this published image for its
-#     CI + Docker build (pinned Go 1.26; its proto stubs are committed, so it
-#     runs no `make proto`). cairn-provider-garmin does NOT use it — it pins
-#     Python 3.14 while this image ships Debian's 3.11.
-#
-# Because it's slow to build and rarely changes, this runs only when the
-# Dockerfile (or this workflow) changes, on a v* tag, or on manual dispatch —
-# NOT on every push. Downstream pins the image by the `:1` tag; bump BASE_TAG
-# here AND the `:1` refs in the Dockerfiles/workflows when a tool version moves.
-#
-# Registry: ghcr.io/opencairn-org/cairn-build-base
-# Auth: the built-in GITHUB_TOKEN (packages: write) — no extra secret needed.
-# Supply chain: pushed images get BuildKit provenance + SBOM, a keyless cosign
-# signature, and a GitHub provenance attestation (see build-core.yml for the
-# cosign verify incantation).
-# NOTE: the published package must be made PUBLIC once (Package settings →
-# Change visibility) so the core/strava builds — and fork PRs — can pull it.
-
+# Peloton consumes the pinned public upstream image in Dockerfile.core and
+# check.yml. This workflow only verifies that the source recipe still builds.
 on:
-  push:
-    branches: [main]
-    paths:
-      - docker/Dockerfile.build-base
-      - .github/workflows/build-base.yml
-    tags: ['v*']
-  # PRs that touch the toolchain build it as a gate (no push — see below).
   pull_request:
     paths:
       - docker/Dockerfile.build-base
       - .github/workflows/build-base.yml
   workflow_dispatch:
 
-concurrency:
-  group: build-base-${{ github.ref }}
-  cancel-in-progress: true
-
-# Least privilege by default; the job below asks for what the publish steps need.
 permissions:
   contents: read
 
-env:
-  REGISTRY: ghcr.io
-  IMAGE: ghcr.io/opencairn-org/cairn-build-base
-  # The pinned major tag downstream Dockerfiles/workflows reference (:1).
-  BASE_TAG: "1"
-
 jobs:
-  build-push:
-    name: Build & push cairn-build-base
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    # id-token/attestations for keyless cosign signing + GitHub provenance.
-    permissions:
-      contents: read
-      packages: write
-      id-token: write
-      attestations: write
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      # Pinned major tag (:1) + short SHA always, + latest on the default branch.
-      - name: Compute tags & labels
-        id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: ${{ env.IMAGE }}
-          tags: |
-            type=raw,value=${{ env.BASE_TAG }}
-            type=sha,format=short
-            type=raw,value=latest,enable={{is_default_branch}}
-
-      # Publish only from main or a v* release tag — never from PRs/feature
-      # branches (which build as a gate but must not touch the registry). Login
-      # only matters for the push, so it's gated the same way.
-      - name: Log in to GitHub Container Registry
-        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build & push (BuildKit)
-        id: build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: docker/Dockerfile.build-base
-          push: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          # BuildKit-level SLSA provenance + SBOM, attached to the image index.
-          provenance: mode=max
-          sbom: true
-
-      # Keyless sigstore signing — one signature on the pushed digest covers
-      # every tag of this push. Gated like `push:` so it never runs unpushed.
-      - name: Install cosign
-        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
-        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
-
-      - name: Sign image (keyless)
-        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
-        env:
-          COSIGN_YES: "true"
-          DIGEST: ${{ steps.build.outputs.digest }}
-        run: cosign sign "${IMAGE}@${DIGEST}"
-
-      # GitHub-native provenance attestation (Attestations tab, `gh attestation
-      # verify`), stored alongside the image in ghcr.
-      - name: Attest build provenance
-        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-name: ${{ env.IMAGE }}
-          subject-digest: ${{ steps.build.outputs.digest }}
-          push-to-registry: true
+          push: false

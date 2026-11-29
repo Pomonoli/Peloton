@@ -16,7 +16,13 @@ const WaasRouteMetrics = (() => {
 		return 2 * radius * Math.asin(Math.sqrt(Math.min(1, h)));
 	}
 
-	function gain(points, first = 0, last = points.length - 1, height = (point) => point[2], sign = 1) {
+	function gain(
+		points,
+		first = 0,
+		last = points.length - 1,
+		height = (point) => point[2],
+		sign = 1
+	) {
 		let bottom = null,
 			peak = 0,
 			rising = false,
@@ -50,7 +56,10 @@ const WaasRouteMetrics = (() => {
 	}
 
 	function elevation(lines, height = (point) => point[2]) {
-		let ascent = 0, descent = 0, highest = null, lowest = null;
+		let ascent = 0,
+			descent = 0,
+			highest = null,
+			lowest = null;
 		let hasLeg = false;
 		for (const line of lines) {
 			ascent += gain(line, 0, line.length - 1, height);

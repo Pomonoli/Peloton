@@ -10,6 +10,7 @@ export function GET() {
 			short_name: APP_NAME,
 			description: APP_DESCRIPTION,
 			lang: 'en',
+			id: '/',
 			start_url: '/',
 			scope: '/',
 			display: 'standalone',
@@ -19,10 +20,10 @@ export function GET() {
 				{ src: '/favicon-192x192.png', sizes: '192x192', type: 'image/png' },
 				{ src: '/favicon-512x512.png', sizes: '512x512', type: 'image/png' },
 				{
-					src: '/favicon-512x512.png',
+					src: '/peloton-maskable.png',
 					sizes: '512x512',
 					type: 'image/png',
-					purpose: 'any maskable'
+					purpose: 'maskable'
 				},
 				{ src: '/favicon.svg', sizes: 'any', type: 'image/svg+xml' }
 			]

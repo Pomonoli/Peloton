@@ -33,8 +33,15 @@ func spaHandler(root fs.FS) http.Handler {
 			name = "index.html"
 		}
 
-		if f, err := root.Open(name); err == nil {
-			_ = f.Close()
+		if info, err := fs.Stat(root, name); err == nil {
+			cacheControl := "public, no-cache"
+			if !info.IsDir() && strings.HasPrefix(name, "_app/immutable/") {
+				cacheControl = "public, max-age=31536000, immutable"
+			}
+			setCacheControl(w, cacheControl)
+			if name == "manifest.webmanifest" {
+				w.Header().Set("Content-Type", "application/manifest+json")
+			}
 			fileServer.ServeHTTP(w, r)
 			return
 		}
@@ -43,13 +50,22 @@ func spaHandler(root fs.FS) http.Handler {
 		// asset request — return 404 instead of the HTML shell so broken
 		// asset URLs are visible rather than silently 200-ing.
 		if strings.Contains(path.Base(name), ".") {
+			setCacheControl(w, "no-store")
 			http.NotFound(w, r)
 			return
 		}
 
 		// Client route: serve the SPA shell.
+		setCacheControl(w, "public, no-cache")
 		shell := r.Clone(r.Context())
 		shell.URL.Path = "/"
 		fileServer.ServeHTTP(w, shell)
 	})
+}
+
+// Preserve stricter policies applied by the server to private routes.
+func setCacheControl(w http.ResponseWriter, value string) {
+	if w.Header().Get("Cache-Control") == "" {
+		w.Header().Set("Cache-Control", value)
+	}
 }

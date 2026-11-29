@@ -13,8 +13,8 @@ let loading: Promise<Runtime> | undefined;
 export function runtime(): Promise<Runtime> {
 	if (!loading) {
 		loading = Promise.all([
-			import('../../../static/waas-engine/engine.js'),
-			import('../../../static/waas-engine/ride-options.js')
+			import('../../../waas-engine/engine.js'),
+			import('../../../waas-engine/ride-options.js')
 		]).then(([engine, options]) => {
 			if (
 				typeof engine.createPlanner !== 'function' ||

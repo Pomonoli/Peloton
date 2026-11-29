@@ -6,6 +6,8 @@ import {
 	DateFormat,
 	TimeFormat
 } from '#lib/proto/cairn/v1/auth_pb.js';
+import { error } from '@sveltejs/kit';
+import { m } from '#lib/paraglide/messages.js';
 import type { LayoutLoad } from './$types';
 
 // The whole app is a client-rendered SPA: prod ships as a static bundle
@@ -20,7 +22,7 @@ export const prerender = false;
 export const load: LayoutLoad = async ({ fetch, url }) => {
 	const clients = connectClients(fetch, url.origin);
 	try {
-		const res = await clients.auth.getCurrentUser({});
+		const res = await clients.auth.getCurrentUser({}, { timeoutMs: 8000 });
 		return {
 			user: userToView(res.user),
 			permissions: res.permissions ?? []
@@ -29,10 +31,7 @@ export const load: LayoutLoad = async ({ fetch, url }) => {
 		if (isUnauthenticated(err)) {
 			return { user: null, permissions: [] };
 		}
-		// Backend reachable but errored — render the shell anyway so a
-		// transient hiccup doesn't take the whole UI down.
-		console.warn('GetCurrentUser failed', err);
-		return { user: null, permissions: [] };
+		error(503, m.connection_unavailable());
 	}
 };
 

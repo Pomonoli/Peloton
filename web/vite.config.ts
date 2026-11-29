@@ -41,7 +41,16 @@ export default defineConfig({
 			// future localization without reading browser language preferences.
 			strategy: ['cookie', 'baseLocale']
 		}),
-		sveltekit({ preprocess: vitePreprocess(), adapter })
+		sveltekit({
+			preprocess: vitePreprocess(),
+			adapter,
+			version: {
+				// Match the embedded binary's source revision. Unstamped local
+				// builds retain SvelteKit's unique per-build version.
+				...(process.env.PELOTON_WEB_REVISION && { name: process.env.PELOTON_WEB_REVISION }),
+				pollInterval: 0
+			}
+		})
 	],
 	server: {
 		// CAIRN_WEB_PORT lets this dev server avoid colliding with another

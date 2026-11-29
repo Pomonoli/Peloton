@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WaasRouteMetrics } from '../../../static/waas-engine/route-metrics.js';
+import { WaasRouteMetrics } from '../../../waas-engine/route-metrics.js';
 import { recordedElevation } from './metrics.js';
 import { finiteElevation } from './recorded.js';
 import { runtime } from './runtime.js';
