@@ -184,7 +184,7 @@ func (p *Pipeline) Remerge(ctx context.Context, activityID domain.ActivityID) (a
 	if err != nil {
 		return res, err
 	}
-	p.dispatch(ctx, ActivityChanged{Kind: ChangeRemerged, UserID: res.UserID, ActivityID: activityID, SoftDeleted: res.SoftDeleted})
+	p.dispatch(ctx, ActivityChanged{Kind: ChangeRemerged, UserID: res.UserID, ActivityID: activityID, SoftDeleted: res.SoftDeleted, TypeChanged: res.TypeChanged})
 	return res, nil
 }
 

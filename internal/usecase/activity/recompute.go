@@ -88,6 +88,9 @@ type RecomputeResult struct {
 
 	// GearChanged is true when the attachment or its usage totals changed.
 	GearChanged bool
+
+	// TypeChanged requires rebuilding the activity's sport-specific derived data.
+	TypeChanged bool
 }
 
 // Execute runs the use case. The activityID must already exist as a row
@@ -190,10 +193,15 @@ func (uc *RecomputeActivityFromSources) recomputeInTx(ctx context.Context, id do
 	result.UserID = merged.UserID
 	result.SourceIDs = collectSourceIDs(sources)
 	result.Created = !prevExists
-	result.GearChanged = !sameGear(prev.GearID, merged.GearID) ||
-		(merged.GearID != nil && (prev.MovingDuration != merged.MovingDuration ||
-			!sameMetric(prev.Summary.DistanceM, merged.Summary.DistanceM)))
+	result.TypeChanged = prevExists && prev.Type != merged.Type
+	result.GearChanged = gearTotalsChanged(prev, merged)
 	return nil
+}
+
+func gearTotalsChanged(previous, current domain.Activity) bool {
+	return !sameGear(previous.GearID, current.GearID) ||
+		(current.GearID != nil && (previous.Type != current.Type || previous.MovingDuration != current.MovingDuration ||
+			!sameMetric(previous.Summary.DistanceM, current.Summary.DistanceM)))
 }
 
 func sameGear(a, b *domain.GearID) bool {

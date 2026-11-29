@@ -47,6 +47,7 @@ type ActivityChanged struct {
 	SourceID    domain.SourceID       // zero for remerged
 	Action      activity.IngestAction // ingested only
 	SoftDeleted bool                  // remerged only
+	TypeChanged bool                  // remerged only
 	MsgID       string
 }
 
@@ -57,6 +58,7 @@ type activityChangedWire struct {
 	SourceID    string                `json:"source_id,omitempty"`
 	Action      activity.IngestAction `json:"action,omitempty"`
 	SoftDeleted bool                  `json:"soft_deleted,omitempty"`
+	TypeChanged bool                  `json:"type_changed,omitempty"`
 	MsgID       string                `json:"msg_id"`
 }
 
@@ -64,7 +66,7 @@ type activityChangedWire struct {
 func (e ActivityChanged) Marshal() ([]byte, error) {
 	w := activityChangedWire{
 		Kind: e.Kind, UserID: e.UserID.String(), ActivityID: e.ActivityID.String(),
-		Action: e.Action, SoftDeleted: e.SoftDeleted, MsgID: e.MsgID,
+		Action: e.Action, SoftDeleted: e.SoftDeleted, TypeChanged: e.TypeChanged, MsgID: e.MsgID,
 	}
 	if e.SourceID != (domain.SourceID{}) {
 		w.SourceID = e.SourceID.String()
@@ -93,7 +95,7 @@ func DecodeActivityChanged(b []byte) (ActivityChanged, error) {
 	}
 	ev := ActivityChanged{
 		Kind: w.Kind, UserID: domain.UserID(uid), ActivityID: domain.ActivityID(aid),
-		Action: w.Action, SoftDeleted: w.SoftDeleted, MsgID: w.MsgID,
+		Action: w.Action, SoftDeleted: w.SoftDeleted, TypeChanged: w.TypeChanged, MsgID: w.MsgID,
 	}
 	if w.Kind == ChangeIngested || w.Kind == ChangeBorrowed {
 		sid, err := uuid.Parse(w.SourceID)
@@ -180,6 +182,9 @@ func (p *Pipeline) RunFollowUps(ctx context.Context, ev ActivityChanged) error {
 		out := activity.IngestResult{ActivityID: ev.ActivityID, SourceID: ev.SourceID, Activity: act, Action: ev.Action}
 		p.sourceFollowUps(ctx, ev.SourceID, out, run)
 	}
+	if ev.Kind == ChangeRemerged && ev.TypeChanged {
+		run("sport reclassification", func() error { return p.rebuildSportDerived(ctx, ev.ActivityID, run) })
+	}
 	if p.TrainingLoad != nil {
 		run("training load", func() error { return p.trainingLoad(ctx, ev.UserID) })
 	}
@@ -187,4 +192,17 @@ func (p *Pipeline) RunFollowUps(ctx context.Context, ev ActivityChanged) error {
 		run("segment records", func() error { return p.publishSegmentRecords(ctx, ev.ActivityID, ev.SourceID) })
 	}
 	return errors.Join(errs...)
+}
+
+// Reclassification invalidates old rankings immediately. Recompute each
+// attached source against the current canonical activity, even on redelivery.
+func (p *Pipeline) rebuildSportDerived(ctx context.Context, id domain.ActivityID, run func(string, func() error)) error {
+	sources, err := p.Activities.ListSourcesForActivity(ctx, id)
+	if err != nil {
+		return err
+	}
+	for _, source := range sources {
+		p.sourceFollowUps(ctx, source.ID, activity.IngestResult{}, run)
+	}
+	return nil
 }

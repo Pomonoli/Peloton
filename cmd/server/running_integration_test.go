@@ -228,3 +228,46 @@ func TestAPI_PelotonPopulatedV1Upgrade(t *testing.T) {
 		t.Fatalf("cycling overview changed across upgrade\nbefore %s\nafter %s", before, after)
 	}
 }
+
+func TestAPI_ReclassifyingActivityRebuildsSportData(t *testing.T) {
+	env := newITestEnv(t)
+	user := env.user("sport-editor", domain.UserRoleUser)
+	ctx := t.Context()
+	bike, err := env.app.Gear.Create(ctx, user.userID, gear.CreateInput{Kind: domain.GearKindBike, Name: "Touring bike"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.app.Gear.SetDefault(ctx, user.userID, domain.ActivityTypeRide, bike.ID); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now().UTC().AddDate(0, 0, -1).Truncate(time.Hour)
+	recording := importSportRecording(t, env, user, domain.ActivityTypeRide, start, 2*time.Second)
+	if got := readPerformanceMap(t, user, "sport=ride"); got.Matched != 1 || got.WithTrack != 1 {
+		t.Fatalf("ride cache was not prepared: %+v", got)
+	}
+	run := domain.ActivityTypeRun
+	updated, err := env.app.ActivityEditor.Update(ctx, user.userID, recording.ActivityID, domain.ActivityPatch{
+		Overlay: domain.OverlayPatch{Type: &domain.Clearable[domain.ActivityType]{Value: &run}},
+	})
+	if err != nil || updated.Type != run || updated.ID != recording.ActivityID {
+		t.Fatalf("classification edit %+v %v", updated, err)
+	}
+	if got := readPerformanceMap(t, user, "sport=ride"); got.Matched != 0 {
+		t.Fatalf("old sport returned a cached activity: %+v", got)
+	}
+	if got := readPerformanceMap(t, user, "sport=run"); got.Matched != 1 || got.WithTrack != 1 {
+		t.Fatalf("new sport did not rebuild the track: %+v", got)
+	}
+	g, err := env.app.Gear.Get(ctx, user.userID, bike.ID)
+	if err != nil || g.ActivityCount != 0 || g.TotalDistanceM != 0 {
+		t.Fatalf("bike retained running mileage: %+v %v", g, err)
+	}
+	cycling, err := env.app.BestEfforts.ListPersonalRecords(port.WithSport(ctx, domain.ActivityTypeRide), user.userID)
+	if err != nil || len(cycling) != 0 {
+		t.Fatalf("cycling has stale records: %+v %v", cycling, err)
+	}
+	running, err := env.app.BestEfforts.ListPersonalRecords(port.WithSport(ctx, run), user.userID)
+	if err != nil || len(running) == 0 || running[0].ActivityID != recording.ActivityID {
+		t.Fatalf("running records were not rebuilt: %+v %v", running, err)
+	}
+}
