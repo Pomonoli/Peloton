@@ -44,7 +44,7 @@ func GarminActivityType(native string) ActivityType {
 	case "running", "road_running", "street_running", "trail_running", "track_running",
 		"treadmill_running", "indoor_running", "virtual_running", "ultra_run":
 		return ActivityTypeRun
-	case "cycling", "road_cycling", "gravel_cycling", "mountain_biking",
+	case "cycling", "road_biking", "road_cycling", "gravel_cycling", "mountain_biking",
 		"downhill_biking", "indoor_cycling", "virtual_ride", "track_cycling", "cyclocross",
 		"bmx", "bmx_cycling", "e_bike_fitness", "e_bike_mountain", "handcycling",
 		"recumbent_cycling", "velomobile", "commuting", "touring", "cyclocross_cycling":
