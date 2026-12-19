@@ -132,7 +132,8 @@ func (r *OAuthServerRepo) CreateAccessToken(ctx context.Context, t domain.OAuthA
 func (r *OAuthServerRepo) FindAccessToken(ctx context.Context, tokenHash []byte) (domain.OAuthAccessToken, error) {
 	return r.oauthASFindToken(ctx, `
 		SELECT client_id, user_id, scope, audience, expires_at, revoked_at
-		FROM oauth_access_tokens WHERE token_hash = $1`, "access token", tokenHash)
+		FROM oauth_access_tokens t WHERE token_hash = $1
+ AND EXISTS (SELECT 1 FROM users u WHERE u.id=t.user_id AND u.status='active')`, "access token", tokenHash)
 }
 
 // oauthASFindToken loads one access/refresh token row; label prefixes the not-found error.
@@ -177,7 +178,8 @@ func (r *OAuthServerRepo) CreateRefreshToken(ctx context.Context, t domain.OAuth
 func (r *OAuthServerRepo) FindRefreshToken(ctx context.Context, tokenHash []byte) (domain.OAuthRefreshToken, error) {
 	t, err := r.oauthASFindToken(ctx, `
 		SELECT client_id, user_id, scope, audience, expires_at, revoked_at
-		FROM oauth_refresh_tokens WHERE token_hash = $1`, "refresh token", tokenHash)
+		FROM oauth_refresh_tokens t WHERE token_hash = $1
+ AND EXISTS (SELECT 1 FROM users u WHERE u.id=t.user_id AND u.status='active')`, "refresh token", tokenHash)
 	if err != nil {
 		return domain.OAuthRefreshToken{}, err
 	}

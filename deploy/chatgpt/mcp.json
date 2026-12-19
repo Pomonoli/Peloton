@@ -1,0 +1,24 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "peloton": {
+      "type": "streamable-http",
+      "url": "https://peloton.jton.be/mcp/chatgpt",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "authorizationUrl": "https://peloton.jton.be/oauth/authorize",
+            "tokenUrl": "https://peloton.jton.be/oauth/token",
+            "client": {
+              "mode": "provided",
+              "clientId": "peloton-chatgpt",
+              "tokenEndpointAuthMethod": "none"
+            },
+            "baseScopes": ["activities:read"]
+          }
+        }
+      }
+    }
+  }
+}

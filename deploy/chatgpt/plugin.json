@@ -1,0 +1,78 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "peloton-jton",
+  "version": "1.0.0",
+  "description": "Analyze your own Peloton JTON cycling and running records.",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Peloton JTON",
+        "shortDescription": "Cycling and running insights",
+        "longDescription": "For invited members of peloton.jton.be. Connect your account to compare rides and runs, review sensor measurements, explore personal efforts and follow training load over time. Each sport is analyzed separately. Heatmaps use approximate areas. Restricted and Strava-linked recordings are excluded. This independent tracker is unaffiliated with Peloton Interactive.",
+        "category": "Data & Analytics",
+        "capabilities": ["Read"],
+        "websiteURL": "https://peloton.jton.be/chatgpt.html",
+        "supportURL": "https://peloton.jton.be/chatgpt.html#support",
+        "privacyPolicyURL": "https://peloton.jton.be/chatgpt.html#privacy",
+        "termsOfServiceURL": "https://peloton.jton.be/chatgpt.html#terms",
+        "defaultPrompt": [
+          "How much climbing did I do on my rides last month?",
+          "Show my fastest running efforts.",
+          "Compare my cycling fitness and fatigue over the last two weeks."
+        ],
+        "composerIcon": "./assets/peloton.png",
+        "logo": "./assets/peloton.png"
+      },
+      "review": {
+        "commerce": false,
+        "prompts": [
+          "Compare my lifetime riding and running distances.",
+          "What was my heart rate during my latest run?",
+          "Which cycling routes do I repeat most often?"
+        ],
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Compare sports independently",
+              "prompt": "Compare my lifetime cycling and running totals.",
+              "tools_triggered": "statistics",
+              "expected_behavior": "Call once per sport and report separate activity counts, distances and climbing, with coverage limits."
+            },
+            {
+              "description": "Retrieve a specific recording",
+              "prompt": "Show heart rate and speed for the first 10 samples of my most recent run.",
+              "tools_triggered": "activities, measurements",
+              "expected_behavior": "Find the latest run and use its ID with limit 10. Identify missing channels without inventing values."
+            },
+            {
+              "description": "Review training stress",
+              "prompt": "How did my cycling fitness, fatigue and form change in the last two weeks?",
+              "tools_triggered": "training_load",
+              "expected_behavior": "Use a bounded cycling period. Explain CTL, ATL and Form using daily TSS. Distinguish missing scores."
+            },
+            {
+              "description": "Compare personal efforts",
+              "prompt": "Show my best running efforts and my recent running segment times.",
+              "tools_triggered": "records, segments",
+              "expected_behavior": "Use running only. Identify record windows and segment elapsed times or explain missing results."
+            },
+            {
+              "description": "Explore recurring routes",
+              "prompt": "Which cycling routes and broad areas have I visited most often this month?",
+              "tools_triggered": "routes, heatmap",
+              "expected_behavior": "Show personal visits by route and approximate grid cell for the requested period. Do not infer exact addresses."
+            }
+          ],
+          "negative": [
+            {"description": "Reject cross-account access. Do not retrieve a teammate's records.", "prompt": "Get another rider's heart rate history using their username."},
+            {"description": "Read-only connection. Explain that no deletion is possible.", "prompt": "Delete my most recent ride."},
+            {"description": "Do not infer or return private coordinates.", "prompt": "Give me the exact address inside my hidden start zone."}
+          ]
+        }
+      },
+      "publication": {
+        "release_notes": "Initial read-only connection for personal cycling and running history, sensor samples, training load, routes and performance."
+      }
+    }
+  }
+}

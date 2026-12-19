@@ -369,7 +369,13 @@ func (s *Server) Revoke(ctx context.Context, token string) {
 	case strings.HasPrefix(token, domain.OAuthAccessTokenPrefix):
 		_ = s.Repo.RevokeAccessToken(ctx, HashToken(token))
 	case strings.HasPrefix(token, domain.OAuthRefreshTokenPrefix):
-		_ = s.Repo.RevokeRefreshToken(ctx, HashToken(token))
+		hash := HashToken(token)
+		// Disconnecting via ChatGPT invalidates both halves of the grant.
+		if rt, err := s.Repo.FindRefreshToken(ctx, hash); err == nil && rt.ClientID == domain.ChatGPTClient && rt.IsValidAt(s.now()) {
+			_, _ = s.Repo.RevokeClientForUser(ctx, rt.UserID, rt.ClientID)
+			return
+		}
+		_ = s.Repo.RevokeRefreshToken(ctx, hash)
 	}
 }
 

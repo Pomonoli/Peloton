@@ -131,6 +131,18 @@ func TestAPI_ChatGPT(t *testing.T) {
 			}
 		}
 	}
+	if _, err := e.pool.Exec(t.Context(), `INSERT INTO privacy_zones(user_id,lat,lng,radius_m) VALUES($1,47,8,5000)`, a.userID.UUID()); err != nil {
+		t.Fatal(err)
+	}
+	if data := call("heatmap", map[string]string{"sport": "cycling"}); strings.Contains(data, "visits") {
+		t.Fatal("hidden area returned")
+	}
+	if _, err := e.pool.Exec(t.Context(), `UPDATE activities SET provider_restricted=true WHERE user_id=$1`, a.userID.UUID()); err != nil {
+		t.Fatal(err)
+	}
+	if data := call("activities", map[string]string{"sport": "run"}); strings.Contains(data, "activity_id") {
+		t.Fatal("restricted activity returned")
+	}
 	refresh := url.Values{"client_id": {client}, "grant_type": {"refresh_token"}, "refresh_token": {token["refresh_token"]}}
 	renewed := parse(e.anon().do("POST", "/oauth/token", refresh, 200))
 	e.anon().do("POST", "/oauth/token", refresh, 400)
@@ -144,4 +156,7 @@ func TestAPI_ChatGPT(t *testing.T) {
 	e.anon().do("POST", "/oauth/token", refresh, 400)
 	agent.bearer = other["access_token"]
 	agent.do("GET", path, nil, 405)
+
+	e.anon().do("POST", "/oauth/revoke", url.Values{"token": {other["refresh_token"]}}, 200)
+	agent.do("GET", path, nil, 401)
 }
