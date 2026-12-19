@@ -26,12 +26,13 @@ const oauthDeviceRequestsPerMinute = 20
 // tokens for the API (base URL) and the MCP endpoint.
 func oauthServerUseCase(app *App, auth config.AuthConfig, baseURL string) *oauthserver.Server {
 	base := strings.TrimRight(baseURL, "/")
-	return &oauthserver.Server{Repo: app.OAuth, Config: oauthserver.Config{
+	return &oauthserver.Server{Repo: app.OAuth, Tx: app.Tx, Config: oauthserver.Config{
 		AuthCodeTTL: auth.OAuthAuthCodeTTL, AccessTokenTTL: auth.OAuthAccessTokenTTL,
 		RefreshTokenTTL: auth.OAuthRefreshTokenTTL, DeviceCodeTTL: auth.OAuthDeviceCodeTTL,
 		DevicePollInterval: auth.OAuthDevicePollInterval,
 	}, Audiences: map[string]string{
 		base:                    domain.OAuthAudienceAPI,
+		base + mcp.ChatPath:     domain.ChatGPTAudience,
 		base + mcp.EndpointPath: domain.OAuthAudienceMCP,
 	}}
 }
@@ -60,6 +61,7 @@ func mountRestMCP(mux *http.ServeMux, app *App, logger *slog.Logger, baseURL str
 		return
 	}
 	(&mcp.Server{
+		Sports:  app.Activities,
 		Tokens:  oauthServerUseCase(app, auth, baseURL),
 		Data:    &owndata.Reader{Activities: app.Activities, BestEfforts: app.BestEfforts, Users: app.Users},
 		BaseURL: strings.TrimRight(baseURL, "/"),

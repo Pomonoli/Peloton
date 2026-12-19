@@ -32,7 +32,7 @@ func (r *OAuthServerRepo) CreateClient(ctx context.Context, c domain.OAuthClient
 		u := c.CreatedBy.UUID()
 		createdBy = &u
 	}
-	_, err := r.pool.Exec(ctx, `
+	_, err := dbtx(ctx, r.pool).Exec(ctx, `
 		INSERT INTO oauth_clients
 			(client_id, secret_hash, name, redirect_uris, grant_types, scopes, token_auth, is_dynamic, created_by,
 			 software_id, software_version)
@@ -46,7 +46,13 @@ func (r *OAuthServerRepo) CreateClient(ctx context.Context, c domain.OAuthClient
 }
 
 func (r *OAuthServerRepo) GetClient(ctx context.Context, clientID string) (domain.OAuthClient, error) {
-	row := r.pool.QueryRow(ctx, `
+	// Serialize rotation, exchange and disconnect for the directory client.
+	if _, ok := txFromCtx(ctx); ok && clientID == domain.ChatGPTClient {
+		if _, err := dbtx(ctx, r.pool).Exec(ctx, "SELECT 1 FROM oauth_clients WHERE client_id=$1 FOR UPDATE", clientID); err != nil {
+			return domain.OAuthClient{}, err
+		}
+	}
+	row := dbtx(ctx, r.pool).QueryRow(ctx, `
 		SELECT client_id, secret_hash, name, redirect_uris, grant_types, scopes, token_auth, is_dynamic, created_by, created_at,
 		       software_id, software_version
 		FROM oauth_clients WHERE client_id = $1`, clientID)
@@ -73,7 +79,7 @@ func (r *OAuthServerRepo) GetClient(ctx context.Context, clientID string) (domai
 // ---- authorization codes ----
 
 func (r *OAuthServerRepo) CreateAuthCode(ctx context.Context, code domain.OAuthAuthorizationCode, codeHash []byte) error {
-	_, err := r.pool.Exec(ctx, `
+	_, err := dbtx(ctx, r.pool).Exec(ctx, `
 		INSERT INTO oauth_authorization_codes
 			(code_hash, client_id, user_id, redirect_uri, scope, audience, code_challenge, code_challenge_method, expires_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
@@ -87,7 +93,7 @@ func (r *OAuthServerRepo) CreateAuthCode(ctx context.Context, code domain.OAuthA
 
 func (r *OAuthServerRepo) ConsumeAuthCode(ctx context.Context, codeHash []byte, now time.Time) (domain.OAuthAuthorizationCode, error) {
 	// Single-statement atomic consume: only succeeds if unconsumed + unexpired.
-	row := r.pool.QueryRow(ctx, `
+	row := dbtx(ctx, r.pool).QueryRow(ctx, `
 		UPDATE oauth_authorization_codes
 		   SET consumed_at = $2
 		 WHERE code_hash = $1 AND consumed_at IS NULL AND expires_at > $2
@@ -113,7 +119,7 @@ func (r *OAuthServerRepo) ConsumeAuthCode(ctx context.Context, codeHash []byte, 
 // ---- access tokens ----
 
 func (r *OAuthServerRepo) CreateAccessToken(ctx context.Context, t domain.OAuthAccessToken, tokenHash []byte) error {
-	_, err := r.pool.Exec(ctx, `
+	_, err := dbtx(ctx, r.pool).Exec(ctx, `
 		INSERT INTO oauth_access_tokens (token_hash, client_id, user_id, scope, audience, expires_at)
 		VALUES ($1,$2,$3,$4,$5,$6)`,
 		tokenHash, t.ClientID, t.UserID.UUID(), t.Scope, t.Audience, t.ExpiresAt)
@@ -131,7 +137,7 @@ func (r *OAuthServerRepo) FindAccessToken(ctx context.Context, tokenHash []byte)
 
 // oauthASFindToken loads one access/refresh token row; label prefixes the not-found error.
 func (r *OAuthServerRepo) oauthASFindToken(ctx context.Context, query, label string, tokenHash []byte) (domain.OAuthAccessToken, error) {
-	row := r.pool.QueryRow(ctx, query, tokenHash)
+	row := dbtx(ctx, r.pool).QueryRow(ctx, query, tokenHash)
 	var (
 		t         domain.OAuthAccessToken
 		uid       uuid.UUID
@@ -150,7 +156,7 @@ func (r *OAuthServerRepo) oauthASFindToken(ctx context.Context, query, label str
 }
 
 func (r *OAuthServerRepo) RevokeAccessToken(ctx context.Context, tokenHash []byte) error {
-	_, err := r.pool.Exec(ctx,
+	_, err := dbtx(ctx, r.pool).Exec(ctx,
 		`UPDATE oauth_access_tokens SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL`, tokenHash)
 	return err
 }
@@ -158,7 +164,7 @@ func (r *OAuthServerRepo) RevokeAccessToken(ctx context.Context, tokenHash []byt
 // ---- refresh tokens ----
 
 func (r *OAuthServerRepo) CreateRefreshToken(ctx context.Context, t domain.OAuthRefreshToken, tokenHash []byte) error {
-	_, err := r.pool.Exec(ctx, `
+	_, err := dbtx(ctx, r.pool).Exec(ctx, `
 		INSERT INTO oauth_refresh_tokens (token_hash, client_id, user_id, scope, audience, expires_at)
 		VALUES ($1,$2,$3,$4,$5,$6)`,
 		tokenHash, t.ClientID, t.UserID.UUID(), t.Scope, t.Audience, t.ExpiresAt)
@@ -179,7 +185,7 @@ func (r *OAuthServerRepo) FindRefreshToken(ctx context.Context, tokenHash []byte
 }
 
 func (r *OAuthServerRepo) RevokeRefreshToken(ctx context.Context, tokenHash []byte) error {
-	_, err := r.pool.Exec(ctx,
+	_, err := dbtx(ctx, r.pool).Exec(ctx,
 		`UPDATE oauth_refresh_tokens SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL`, tokenHash)
 	return err
 }
@@ -222,9 +228,27 @@ func (r *OAuthServerRepo) ListGrantsForUser(ctx context.Context, userID domain.U
 }
 
 func (r *OAuthServerRepo) RevokeClientForUser(ctx context.Context, userID domain.UserID, clientID string) (int, error) {
+	var count int
+	err := NewTxManager(r.pool).InTx(ctx, func(ctx context.Context) error {
+		if clientID == domain.ChatGPTClient {
+			if _, err := r.GetClient(ctx, clientID); err != nil {
+				return err
+			}
+		}
+		if _, err := dbtx(ctx, r.pool).Exec(ctx, "DELETE FROM oauth_authorization_codes WHERE user_id=$1 AND client_id=$2", userID.UUID(), clientID); err != nil {
+			return err
+		}
+		var err error
+		count, err = r.revokeTokens(ctx, userID, clientID)
+		return err
+	})
+	return count, err
+}
+
+func (r *OAuthServerRepo) revokeTokens(ctx context.Context, userID domain.UserID, clientID string) (int, error) {
 	n := 0
 	for _, table := range []string{"oauth_access_tokens", "oauth_refresh_tokens"} {
-		tag, err := r.pool.Exec(ctx,
+		tag, err := dbtx(ctx, r.pool).Exec(ctx,
 			`UPDATE `+table+` SET revoked_at = now() WHERE user_id = $1 AND client_id = $2 AND revoked_at IS NULL`,
 			userID.UUID(), clientID)
 		if err != nil {

@@ -89,6 +89,7 @@ type DatabaseConfig struct {
 
 // HTTPConfig configures the public-facing HTTP server (Connect-RPC + REST).
 type HTTPConfig struct {
+	OpenAIChallenge string        `env:"OPENAI_CHALLENGE"`
 	Addr            string        `env:"ADDR, default=0.0.0.0:8080"`
 	ReadTimeout     time.Duration `env:"READ_TIMEOUT, default=30s"`
 	WriteTimeout    time.Duration `env:"WRITE_TIMEOUT, default=5m"`

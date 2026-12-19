@@ -277,6 +277,13 @@ func serveMountCore(mux *http.ServeMux, app *App, pool *pgxpool.Pool, cfg *confi
 
 	// OAuth 2.1 authorization server (native apps, third-party clients, MCP).
 	if cfg.Auth.OAuthEnabled {
+		if token := cfg.HTTP.OpenAIChallenge; token != "" {
+			mux.HandleFunc("GET /.well-known/openai-apps-challenge", func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+				w.Header().Set("Cache-Control", "no-store")
+				_, _ = w.Write([]byte(token))
+			})
+		}
 		mountRestOAuthServer(mux, app, logger, cfg.HTTP.PublicBaseURL, cfg.Auth)
 		// MCP server (read-only, OAuth-protected) — depends on the AS.
 		mountRestMCP(mux, app, logger, cfg.HTTP.PublicBaseURL, cfg.Auth)

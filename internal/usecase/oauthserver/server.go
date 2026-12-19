@@ -31,6 +31,7 @@ type Config struct {
 // Server runs the authorization-server flows over the OAuth repository.
 type Server struct {
 	Repo   port.OAuthServerRepo
+	Tx     port.TxManager
 	Config Config
 	Now    func() time.Time
 	// Audiences maps each accepted resource indicator (RFC 8707), without a
@@ -92,6 +93,18 @@ func (s *Server) audience(resources []string) (string, error) {
 		}
 	}
 	return "", errInvalidTarget
+}
+
+// A provided client may omit resource, but can never obtain an API token.
+func (s *Server) clientAudience(client string, resources []string) (string, error) {
+	if client == domain.ChatGPTClient && len(resources) == 0 {
+		return domain.ChatGPTAudience, nil
+	}
+	aud, err := s.audience(resources)
+	if (client == domain.ChatGPTClient) != (aud == domain.ChatGPTAudience) {
+		return "", protoErr("invalid_target", "resource not available to client")
+	}
+	return aud, err
 }
 
 // sameAudience checks a token request's optional resource against the grant's.
@@ -176,7 +189,7 @@ func (s *Server) Authorize(ctx context.Context, req AuthorizeRequest) (string, e
 	case req.CodeChallengeMethod != "" && req.CodeChallengeMethod != "S256":
 		return redirectURI, protoErr("invalid_request", "only S256 code_challenge_method is supported")
 	}
-	if _, err := s.audience(req.Resources); err != nil {
+	if _, err := s.clientAudience(req.ClientID, req.Resources); err != nil {
 		return redirectURI, err
 	}
 	return redirectURI, nil
@@ -214,18 +227,21 @@ func (s *Server) Decide(ctx context.Context, userID domain.UserID, d Decision) (
 	if !d.Approve {
 		return AppendQuery(redirectURI, map[string]string{"error": "access_denied", "state": d.State}), nil
 	}
-	if d.CodeChallenge == "" {
+	if d.CodeChallenge == "" || (d.CodeChallengeMethod != "" && d.CodeChallengeMethod != "S256") {
 		return "", ErrMissingChallenge
 	}
 	var resources []string
 	if d.Resource != "" {
 		resources = []string{d.Resource}
 	}
-	audience, err := s.audience(resources)
+	audience, err := s.clientAudience(d.ClientID, resources)
 	if err != nil {
 		return AppendQuery(redirectURI, map[string]string{"error": "invalid_target", "state": d.State}), nil
 	}
 	scopes := domain.FilterRequestedScopes(domain.ParseScopes(d.Scope), client.Scopes)
+	if d.ClientID == domain.ChatGPTClient && (len(scopes) != 1 || scopes[0] != domain.ScopeActivitiesRead) {
+		return AppendQuery(redirectURI, map[string]string{"error": "invalid_scope", "state": d.State}), nil
+	}
 	code, codeHash := newToken(domain.OAuthAuthCodePrefix)
 	method := d.CodeChallengeMethod
 	if method == "" {
@@ -250,6 +266,19 @@ func (s *Server) Decide(ctx context.Context, userID domain.UserID, d Decision) (
 // ExchangeCode redeems an authorization code (with its PKCE verifier); a
 // resource, if given, must be the one the code was issued for.
 func (s *Server) ExchangeCode(ctx context.Context, creds ClientCredentials, code, redirectURI, verifier string, resources []string) (TokenGrant, error) {
+	if creds.ID != domain.ChatGPTClient || s.Tx == nil {
+		return s.doExchangeCode(ctx, creds, code, redirectURI, verifier, resources)
+	}
+	var grant TokenGrant
+	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		var err error
+		grant, err = s.doExchangeCode(ctx, creds, code, redirectURI, verifier, resources)
+		return err
+	})
+	return grant, err
+}
+
+func (s *Server) doExchangeCode(ctx context.Context, creds ClientCredentials, code, redirectURI, verifier string, resources []string) (TokenGrant, error) {
 	client, err := s.authenticate(ctx, creds)
 	if err != nil {
 		return TokenGrant{}, err
@@ -277,6 +306,19 @@ func (s *Server) ExchangeCode(ctx context.Context, creds ClientCredentials, code
 // Refresh rotates a refresh token: the presented one is revoked and a fresh
 // pair issued. scope may narrow the grant, never widen it; the audience stays.
 func (s *Server) Refresh(ctx context.Context, creds ClientCredentials, refreshToken, scope string, resources []string) (TokenGrant, error) {
+	if creds.ID != domain.ChatGPTClient || s.Tx == nil {
+		return s.doRefresh(ctx, creds, refreshToken, scope, resources)
+	}
+	var grant TokenGrant
+	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		var err error
+		grant, err = s.doRefresh(ctx, creds, refreshToken, scope, resources)
+		return err
+	})
+	return grant, err
+}
+
+func (s *Server) doRefresh(ctx context.Context, creds ClientCredentials, refreshToken, scope string, resources []string) (TokenGrant, error) {
 	client, err := s.authenticate(ctx, creds)
 	if err != nil {
 		return TokenGrant{}, err
@@ -292,7 +334,9 @@ func (s *Server) Refresh(ctx context.Context, creds ClientCredentials, refreshTo
 	if err := s.sameAudience(resources, stored.Audience); err != nil {
 		return TokenGrant{}, err
 	}
-	_ = s.Repo.RevokeRefreshToken(ctx, hash) // best-effort: the new pair is issued either way
+	if err := s.Repo.RevokeRefreshToken(ctx, hash); err != nil {
+		return TokenGrant{}, err
+	}
 	granted := stored.Scope
 	if scope != "" {
 		granted = domain.JoinScopes(domain.FilterRequestedScopes(domain.ParseScopes(scope), domain.ParseScopes(stored.Scope)))

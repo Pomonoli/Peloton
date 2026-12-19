@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"mime"
 	"net/http"
 
 	"github.com/opencairn-org/cairn-core/internal/domain"
@@ -75,6 +76,7 @@ func (h *OAuthServerHandlers) limited(next http.HandlerFunc) http.HandlerFunc {
 
 func (h *OAuthServerHandlers) metadata(w http.ResponseWriter, _ *http.Request) {
 	md := map[string]any{
+		"authorization_response_iss_parameter_supported": true,
 		"issuer":                                h.BaseURL,
 		"authorization_endpoint":                h.BaseURL + "/oauth/authorize",
 		"token_endpoint":                        h.BaseURL + "/oauth/token",
@@ -115,7 +117,7 @@ func (h *OAuthServerHandlers) authorize(w http.ResponseWriter, r *http.Request) 
 	switch {
 	case errors.As(err, &oe):
 		http.Redirect(w, r, oauthserver.AppendQuery(redirectURI, map[string]string{ //nolint:gosec // G710: only a registered redirect_uri of the client
-			"error": oe.Code, "error_description": oe.Description, "state": q.Get("state"),
+			"iss": h.BaseURL, "error": oe.Code, "error_description": oe.Description, "state": q.Get("state"),
 		}), http.StatusFound)
 	case err != nil:
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -163,6 +165,14 @@ func (h *OAuthServerHandlers) decision(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
+	if req.ClientID == domain.ChatGPTClient {
+		// Only an interactive Peloton session may grant this integration access.
+		media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if credentialOf(r).Cookie == "" || r.Header.Get("Authorization") != "" || media != "application/json" || (r.Header.Get("Origin") != "" && r.Header.Get("Origin") != h.BaseURL) {
+			http.Error(w, "same-origin session required", http.StatusForbidden)
+			return
+		}
+	}
 	redirect, err := h.Server.Decide(r.Context(), userID, oauthserver.Decision(req))
 	switch {
 	case errors.Is(err, oauthserver.ErrUnknownClient), errors.Is(err, oauthserver.ErrInvalidRedirect):
@@ -173,7 +183,7 @@ func (h *OAuthServerHandlers) decision(w http.ResponseWriter, r *http.Request) {
 		h.Log.Error("oauth: create auth code", "error", err)
 		http.Error(w, "server error", http.StatusInternalServerError)
 	default:
-		writeJSON(w, http.StatusOK, map[string]string{"redirect_uri": redirect})
+		writeJSON(w, http.StatusOK, map[string]string{"redirect_uri": oauthserver.AppendQuery(redirect, map[string]string{"iss": h.BaseURL})})
 	}
 }
 

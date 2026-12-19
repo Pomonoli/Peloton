@@ -391,3 +391,7 @@ type OAuthGrant struct {
 	LastIssuedAt time.Time
 	ActiveTokens int
 }
+
+// ChatGPTClient is the pre-registered public PKCE client for the directory.
+const ChatGPTClient = "peloton-chatgpt"
+const ChatGPTAudience = "chatgpt"

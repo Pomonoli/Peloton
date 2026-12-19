@@ -4,6 +4,7 @@
 	import { page } from '$app/state';
 	import { m } from '#lib/paraglide/messages.js';
 	import AccountsSync from '#lib/components/AccountsSync.svelte';
+	import ChatGPTConnection from '#lib/components/ChatGPTConnection.svelte';
 	import GarminConnection from '#lib/components/GarminConnection.svelte';
 
 	type Conn = {
@@ -227,6 +228,7 @@
 	</header>
 
 	<GarminConnection />
+	<ChatGPTConnection />
 
 	{#if connected}
 		<div

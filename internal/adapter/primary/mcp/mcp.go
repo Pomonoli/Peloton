@@ -20,6 +20,7 @@ import (
 
 	"github.com/opencairn-org/cairn-core/internal/branding"
 	"github.com/opencairn-org/cairn-core/internal/domain"
+	"github.com/opencairn-org/cairn-core/internal/port"
 	"github.com/opencairn-org/cairn-core/internal/usecase/oauthserver"
 	"github.com/opencairn-org/cairn-core/internal/usecase/owndata"
 )
@@ -35,6 +36,7 @@ const (
 // Server serves the MCP endpoint. Tools run in-process, scoped to the token's
 // user and gated on its scopes.
 type Server struct {
+	Sports port.SportsReports
 	Tokens *oauthserver.Server
 	Data   *owndata.Reader
 	// BaseURL is the public base URL, without a trailing slash.
@@ -43,6 +45,11 @@ type Server struct {
 
 // Mount registers the routes.
 func (s *Server) Mount(mux *http.ServeMux) {
+	if s.Sports != nil {
+		mux.HandleFunc("POST "+ChatPath, s.handle)
+		mux.HandleFunc("GET "+ChatPath, s.noStream)
+		mux.HandleFunc("GET /.well-known/oauth-protected-resource"+ChatPath, s.resourceMetadata)
+	}
 	mux.HandleFunc("POST "+EndpointPath, s.handle)
 	mux.HandleFunc("GET "+EndpointPath, s.noStream)
 	mux.HandleFunc("GET "+metadataPath, s.resourceMetadata)
@@ -61,16 +68,19 @@ func (s *Server) noStream(w http.ResponseWriter, r *http.Request) {
 
 // resourceMetadata is the RFC 9728 document for /mcp, listing only the
 // scopes the tools use.
-func (s *Server) resourceMetadata(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) resourceMetadata(w http.ResponseWriter, r *http.Request) {
 	var scopes []string
 	for _, t := range mcpTools {
 		if !slices.Contains(scopes, t.Scope) {
 			scopes = append(scopes, t.Scope)
 		}
 	}
+	if strings.HasSuffix(r.URL.Path, ChatPath) {
+		scopes = []string{domain.ScopeActivitiesRead}
+	}
 	w.Header().Set("Cache-Control", "public, max-age=3600")
 	writeJSON(w, http.StatusOK, map[string]any{
-		"resource":                 s.BaseURL + EndpointPath,
+		"resource":                 s.BaseURL + strings.TrimPrefix(r.URL.Path, "/.well-known/oauth-protected-resource"),
 		"authorization_servers":    []string{s.BaseURL},
 		"scopes_supported":         scopes,
 		"bearer_methods_supported": []string{"header"},
@@ -110,7 +120,11 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 }
 
 func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
-	// Authenticate the bearer access token up front.
+	w.Header().Set("Cache-Control", "no-store")
+	if origin := r.Header.Get("Origin"); origin != "" && origin != s.BaseURL && origin != "https://chatgpt.com" && r.URL.Path == ChatPath {
+		http.Error(w, "invalid origin", 403)
+		return
+	}
 	at, ok := s.authToken(r)
 	if !ok {
 		s.challenge(w, r)
@@ -129,10 +143,15 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 
 	switch req.Method {
 	case "initialize":
+		version := mcpProtocolVersion
+		var init struct{ ProtocolVersion string }
+		if json.Unmarshal(req.Params, &init) == nil && init.ProtocolVersion == "2025-11-25" {
+			version = init.ProtocolVersion
+		}
 		resp.Result = map[string]any{
-			"protocolVersion": mcpProtocolVersion,
+			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]any{"name": "cairn", "version": "1"},
+			"serverInfo":      map[string]any{"name": branding.Name(), "version": "1"},
 			"instructions":    "Read-only access to the authenticated user's " + branding.Name() + " activity data.",
 		}
 	case "notifications/initialized", "notifications/cancelled":
@@ -141,7 +160,11 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	case "ping":
 		resp.Result = map[string]any{}
 	case "tools/list":
-		resp.Result = map[string]any{"tools": mcpToolList()}
+		tools := mcpToolList()
+		if r.URL.Path == ChatPath {
+			tools = chatTools()
+		}
+		resp.Result = map[string]any{"tools": tools}
 	case "tools/call":
 		result, rpcErr := s.callTool(r, at, req.Params)
 		if rpcErr != nil {
@@ -163,7 +186,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 // challenge emits a 401 telling the client where to authenticate (RFC 9728);
 // a rejected token also gets error="invalid_token" (RFC 6750 §3.1).
 func (s *Server) challenge(w http.ResponseWriter, r *http.Request) {
-	c := fmt.Sprintf(`Bearer resource_metadata="%s%s"`, s.BaseURL, metadataPath)
+	c := fmt.Sprintf(`Bearer resource_metadata="%s%s"`, s.BaseURL, "/.well-known/oauth-protected-resource"+r.URL.Path)
 	if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
 		c += `, error="invalid_token"`
 	}
@@ -175,7 +198,15 @@ func (s *Server) challenge(w http.ResponseWriter, r *http.Request) {
 // authToken validates the OAuth bearer access token; it must have been
 // issued for this server, never passed through from another resource.
 func (s *Server) authToken(r *http.Request) (domain.OAuthAccessToken, bool) {
-	return s.Tokens.AccessToken(r.Context(), strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), domain.OAuthAudienceMCP)
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok {
+		return domain.OAuthAccessToken{}, false
+	}
+	if r.URL.Path == ChatPath {
+		at, valid := s.Tokens.AccessToken(r.Context(), token, domain.ChatGPTAudience)
+		return at, valid && at.ClientID == domain.ChatGPTClient && at.HasScope(domain.ScopeActivitiesRead)
+	}
+	return s.Tokens.AccessToken(r.Context(), token, domain.OAuthAudienceMCP)
 }
 
 // ---------------------------------------------------------------------------
@@ -247,6 +278,9 @@ func (s *Server) callTool(r *http.Request, at domain.OAuthAccessToken, raw json.
 	var p toolCallParams
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return nil, &jsonrpcError{Code: -32602, Message: "invalid params"}
+	}
+	if r.URL.Path == ChatPath {
+		return s.chatReport(r.Context(), at.UserID, p)
 	}
 	var tool *mcpTool
 	for i := range mcpTools {

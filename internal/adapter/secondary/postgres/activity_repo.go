@@ -1728,6 +1728,10 @@ func (r *ActivityRepo) ActivitySportTotals(ctx context.Context, userID domain.Us
 const missingTrainingStressSQL = `(a.tss IS NULL OR a.tss < 0 OR a.tss >= 'Infinity'::double precision)`
 
 func (r *ActivityRepo) TrainingStressDays(ctx context.Context, userID domain.UserID, end time.Time) ([]port.TrainingStressDay, error) {
+	return r.stressDays(ctx, userID, end, communityReadSQL(ctx, "a."))
+}
+
+func (r *ActivityRepo) stressDays(ctx context.Context, userID domain.UserID, end time.Time, restrictions string) ([]port.TrainingStressDay, error) {
 	rows, err := dbtx(ctx, r.pool).Query(ctx, `
 		WITH stress AS (
 			SELECT (a.start_time AT TIME ZONE 'UTC')::date AS day, a.tss, CASE
@@ -1742,7 +1746,7 @@ func (r *ActivityRepo) TrainingStressDays(ctx context.Context, userID domain.Use
 				ELSE 'duration'
 			END AS coverage
 			FROM activities a
-			WHERE a.user_id = $1 AND a.deleted_at IS NULL AND a.type = $3 AND a.start_time < $2`+communityReadSQL(ctx, "a.")+`
+			WHERE a.user_id = $1 AND a.deleted_at IS NULL AND a.type = $3 AND a.start_time < $2`+restrictions+`
 		)
 		SELECT to_char(day, 'YYYY-MM-DD'), COALESCE(sum(tss) FILTER (WHERE coverage <> 'missing'), 0),
 		       count(*) FILTER (WHERE coverage = 'imported'), count(*) FILTER (WHERE coverage = 'sensor'),

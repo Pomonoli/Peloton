@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '#lib/paraglide/messages.js';
 	import BrandMark from '#lib/components/BrandMark.svelte';
 	import { APP_NAME } from '$app/env/public';
 	import { onMount } from 'svelte';
@@ -102,6 +103,17 @@
 				wants access to your {APP_NAME} account. It will be able to:
 			</p>
 
+			{#if info.client_id === 'peloton-chatgpt'}
+				<p class="mt-3 text-sm text-zinc-300">
+					{m.chatgpt_consent()}
+					<a
+						class="underline"
+						href="/chatgpt.html#privacy"
+						target="_blank"
+						rel="noopener noreferrer">{m.chatgpt_privacy()}</a
+					>
+				</p>
+			{/if}
 			<ul class="my-4 space-y-2">
 				{#each info.scopes as s (s.scope)}
 					<li
