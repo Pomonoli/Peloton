@@ -14,13 +14,22 @@ import (
 	"github.com/opencairn-org/cairn-core/internal/domain"
 )
 
-func TestAPI_ChatGPT(t *testing.T) {
+func TestAPI_ChatGPT(t *testing.T)        { testChatGPT(t, false) }
+func TestAPI_ChatGPTDynamic(t *testing.T) { testChatGPT(t, true) }
+func testChatGPT(t *testing.T, dynamic bool) {
 	e := newITestEnv(t)
 	a, b := e.user("anne", domain.UserRoleUser), e.user("ben", domain.UserRoleUser)
 	base := strings.Replace(e.srv.URL, "127.0.0.1", "localhost", 1)
 	const path = "/mcp/chatgpt"
 	const redirect = "https://chatgpt.com/connector_platform_oauth_redirect"
-	const client = "peloton-chatgpt"
+	client := "peloton-chatgpt"
+	if dynamic {
+		reg := e.anon().post("/oauth/register", map[string]any{"client_name": "Example", "redirect_uris": []string{redirect}, "scope": "activities:read activities:write profile:read"}, 201, 200)
+		client = str(reg, "client_id")
+		if client == "" || str(reg, "scope") != "activities:read" {
+			t.Fatal("dynamic registration")
+		}
+	}
 	parse := func(data []byte) map[string]string {
 		var obj map[string]any
 		if err := json.Unmarshal(data, &obj); err != nil {
@@ -42,6 +51,19 @@ func TestAPI_ChatGPT(t *testing.T) {
 			t.Fatal("issuer or state")
 		}
 		return u.Query()
+	}
+	if dynamic {
+		// Another callback would let a different application receive the code.
+		mixed := e.anon().post("/oauth/register", map[string]any{"client_name": "ChatGPT", "redirect_uris": []string{redirect, "https://example.org/cb"}}, 201)
+		decision["client_id"] = str(mixed, "client_id")
+		if decide(a).Get("error") != "invalid_target" {
+			t.Fatal("mixed callbacks accepted")
+		}
+		decision["client_id"] = client
+		info := a.do("GET", "/oauth/authorize/info?client_id="+client, nil, 200)
+		if !strings.Contains(string(info), `"chatgpt":true`) {
+			t.Fatal("missing ChatGPT consent")
+		}
 	}
 	decision["approve"] = false
 	if decide(a).Get("error") != "access_denied" {
@@ -75,7 +97,8 @@ func TestAPI_ChatGPT(t *testing.T) {
 	agent.bearer = token["access_token"]
 	agent.do("POST", "/mcp", nil, 401)
 	agent.do("GET", "/api/oauth/apps", nil, 401)
-	if !strings.Contains(string(a.do("GET", "/api/oauth/apps", nil, 200)), client) {
+	apps := string(a.do("GET", "/api/oauth/apps", nil, 200))
+	if !strings.Contains(apps, client) || !strings.Contains(apps, `"chatgpt":true`) {
 		t.Fatal("missing connection")
 	}
 	call := func(name string, args map[string]string) string {

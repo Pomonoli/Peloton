@@ -138,6 +138,7 @@ func (h *OAuthServerHandlers) authorizeInfo(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
+		"chatgpt":     client.IsChatGPT(),
 		"client_name": client.Name,
 		"client_id":   client.ClientID,
 		"scopes":      oauthScopeInfos(scopes),
@@ -165,7 +166,12 @@ func (h *OAuthServerHandlers) decision(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	if req.ClientID == domain.ChatGPTClient {
+	client, _, lookupErr := h.Server.Consent(r.Context(), req.ClientID, req.Scope)
+	if lookupErr != nil {
+		http.Error(w, "invalid client", http.StatusBadRequest)
+		return
+	}
+	if client.IsChatGPT() {
 		// Only an interactive Peloton session may grant this integration access.
 		media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if credentialOf(r).Cookie == "" || r.Header.Get("Authorization") != "" || media != "application/json" || (r.Header.Get("Origin") != "" && r.Header.Get("Origin") != h.BaseURL) {

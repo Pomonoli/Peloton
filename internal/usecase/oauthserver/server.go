@@ -96,12 +96,12 @@ func (s *Server) audience(resources []string) (string, error) {
 }
 
 // A provided client may omit resource, but can never obtain an API token.
-func (s *Server) clientAudience(client string, resources []string) (string, error) {
-	if client == domain.ChatGPTClient && len(resources) == 0 {
+func (s *Server) clientAudience(client domain.OAuthClient, resources []string) (string, error) {
+	if client.IsChatGPT() && len(resources) == 0 {
 		return domain.ChatGPTAudience, nil
 	}
 	aud, err := s.audience(resources)
-	if (client == domain.ChatGPTClient) != (aud == domain.ChatGPTAudience) {
+	if client.IsChatGPT() != (aud == domain.ChatGPTAudience) {
 		return "", protoErr("invalid_target", "resource not available to client")
 	}
 	return aud, err
@@ -189,7 +189,7 @@ func (s *Server) Authorize(ctx context.Context, req AuthorizeRequest) (string, e
 	case req.CodeChallengeMethod != "" && req.CodeChallengeMethod != "S256":
 		return redirectURI, protoErr("invalid_request", "only S256 code_challenge_method is supported")
 	}
-	if _, err := s.clientAudience(req.ClientID, req.Resources); err != nil {
+	if _, err := s.clientAudience(client, req.Resources); err != nil {
 		return redirectURI, err
 	}
 	return redirectURI, nil
@@ -234,12 +234,12 @@ func (s *Server) Decide(ctx context.Context, userID domain.UserID, d Decision) (
 	if d.Resource != "" {
 		resources = []string{d.Resource}
 	}
-	audience, err := s.clientAudience(d.ClientID, resources)
+	audience, err := s.clientAudience(client, resources)
 	if err != nil {
 		return AppendQuery(redirectURI, map[string]string{"error": "invalid_target", "state": d.State}), nil
 	}
 	scopes := domain.FilterRequestedScopes(domain.ParseScopes(d.Scope), client.Scopes)
-	if d.ClientID == domain.ChatGPTClient && (len(scopes) != 1 || scopes[0] != domain.ScopeActivitiesRead) {
+	if client.IsChatGPT() && (len(scopes) != 1 || scopes[0] != domain.ScopeActivitiesRead) {
 		return AppendQuery(redirectURI, map[string]string{"error": "invalid_scope", "state": d.State}), nil
 	}
 	code, codeHash := newToken(domain.OAuthAuthCodePrefix)
@@ -266,7 +266,7 @@ func (s *Server) Decide(ctx context.Context, userID domain.UserID, d Decision) (
 // ExchangeCode redeems an authorization code (with its PKCE verifier); a
 // resource, if given, must be the one the code was issued for.
 func (s *Server) ExchangeCode(ctx context.Context, creds ClientCredentials, code, redirectURI, verifier string, resources []string) (TokenGrant, error) {
-	if creds.ID != domain.ChatGPTClient || s.Tx == nil {
+	if s.Tx == nil || !domain.MayBeChatGPT(creds.ID) {
 		return s.doExchangeCode(ctx, creds, code, redirectURI, verifier, resources)
 	}
 	var grant TokenGrant
@@ -306,7 +306,7 @@ func (s *Server) doExchangeCode(ctx context.Context, creds ClientCredentials, co
 // Refresh rotates a refresh token: the presented one is revoked and a fresh
 // pair issued. scope may narrow the grant, never widen it; the audience stays.
 func (s *Server) Refresh(ctx context.Context, creds ClientCredentials, refreshToken, scope string, resources []string) (TokenGrant, error) {
-	if creds.ID != domain.ChatGPTClient || s.Tx == nil {
+	if s.Tx == nil || !domain.MayBeChatGPT(creds.ID) {
 		return s.doRefresh(ctx, creds, refreshToken, scope, resources)
 	}
 	var grant TokenGrant
@@ -371,7 +371,7 @@ func (s *Server) Revoke(ctx context.Context, token string) {
 	case strings.HasPrefix(token, domain.OAuthRefreshTokenPrefix):
 		hash := HashToken(token)
 		// Disconnecting via ChatGPT invalidates both halves of the grant.
-		if rt, err := s.Repo.FindRefreshToken(ctx, hash); err == nil && rt.ClientID == domain.ChatGPTClient && rt.IsValidAt(s.now()) {
+		if rt, err := s.Repo.FindRefreshToken(ctx, hash); err == nil && rt.Audience == domain.ChatGPTAudience && rt.IsValidAt(s.now()) {
 			_, _ = s.Repo.RevokeClientForUser(ctx, rt.UserID, rt.ClientID)
 			return
 		}

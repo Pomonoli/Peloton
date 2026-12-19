@@ -380,6 +380,7 @@ func SortedScopeString(scopes []string) string {
 // OAuthGrant is one client's standing access to a user: what the user sees
 // on the "authorized apps" page and can revoke as a whole.
 type OAuthGrant struct {
+	ChatGPT         bool
 	ClientID        string
 	ClientName      string
 	SoftwareID      string
@@ -395,3 +396,26 @@ type OAuthGrant struct {
 // ChatGPTClient is the pre-registered public PKCE client for the directory.
 const ChatGPTClient = "peloton-chatgpt"
 const ChatGPTAudience = "chatgpt"
+const DynamicClientPrefix = "cairn_dcr_"
+
+// MayBeChatGPT determines locking only. Authorization uses the stored registration.
+func MayBeChatGPT(id string) bool {
+	return id == ChatGPTClient || strings.HasPrefix(id, DynamicClientPrefix)
+}
+
+// IsChatGPT accepts a dynamic registration only when the code can be sent
+// exclusively to the official callback. Names and software IDs are untrusted.
+func (c OAuthClient) IsChatGPT() bool {
+	return c.ClientID == ChatGPTClient || (c.IsDynamic && len(c.RedirectURIs) == 1 &&
+		c.RedirectURIs[0] == "https://chatgpt.com/connector_platform_oauth_redirect")
+}
+
+// RestrictChatGPT also covers registrations made before this policy existed.
+func (c *OAuthClient) RestrictChatGPT() {
+	if !c.IsChatGPT() {
+		return
+	}
+	c.Name = "ChatGPT"
+	c.Scopes = []string{ScopeActivitiesRead}
+	c.GrantTypes = []string{"authorization_code", "refresh_token"}
+}

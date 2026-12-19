@@ -69,7 +69,7 @@ func (s *Server) Register(ctx context.Context, req Registration) (Registered, er
 		name = "Dynamic client"
 	}
 	out := Registered{Client: domain.OAuthClient{
-		ClientID:                "cairn_dcr_" + randString(16),
+		ClientID:                domain.DynamicClientPrefix + randString(16),
 		Name:                    name,
 		RedirectURIs:            req.RedirectURIs,
 		GrantTypes:              grants,
@@ -79,6 +79,7 @@ func (s *Server) Register(ctx context.Context, req Registration) (Registered, er
 		SoftwareID:              clipField(req.SoftwareID),
 		SoftwareVersion:         clipField(req.SoftwareVersion),
 	}}
+	out.Client.RestrictChatGPT()
 	if authMethod != "none" {
 		out.Secret = randString(40)
 		h := sha256.Sum256([]byte(out.Secret))

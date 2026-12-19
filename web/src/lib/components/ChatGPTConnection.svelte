@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	const client = 'peloton-chatgpt';
+	let clients: string[] = [];
 	let connected = $state<boolean | null>(null);
 	let busy = $state(false);
 	let failed = $state(false);
@@ -12,14 +12,20 @@
 		busy = true;
 		failed = false;
 		try {
-			if (revoke) {
-				const res = await fetch('/api/oauth/apps/' + client, { method: 'DELETE' });
-				if (!res.ok) throw new Error();
-			}
+			if (revoke)
+				for (const client of clients) {
+					const res = await fetch('/api/oauth/apps/' + encodeURIComponent(client), {
+						method: 'DELETE'
+					});
+					if (!res.ok) throw new Error();
+				}
 			const res = await fetch('/api/oauth/apps', { cache: 'no-store' });
 			if (!res.ok) throw new Error();
 			const data = await res.json();
-			connected = data.apps.some((a: { client_id: string }) => a.client_id === client);
+			clients = data.apps
+				.filter((a: { chatgpt: boolean }) => a.chatgpt)
+				.map((a: { client_id: string }) => a.client_id);
+			connected = clients.length > 0;
 		} catch {
 			failed = true;
 			connected = null;

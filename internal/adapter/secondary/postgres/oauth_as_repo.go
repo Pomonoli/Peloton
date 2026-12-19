@@ -47,7 +47,7 @@ func (r *OAuthServerRepo) CreateClient(ctx context.Context, c domain.OAuthClient
 
 func (r *OAuthServerRepo) GetClient(ctx context.Context, clientID string) (domain.OAuthClient, error) {
 	// Serialize rotation, exchange and disconnect for the directory client.
-	if _, ok := txFromCtx(ctx); ok && clientID == domain.ChatGPTClient {
+	if _, ok := txFromCtx(ctx); ok && domain.MayBeChatGPT(clientID) {
 		if _, err := dbtx(ctx, r.pool).Exec(ctx, "SELECT 1 FROM oauth_clients WHERE client_id=$1 FOR UPDATE", clientID); err != nil {
 			return domain.OAuthClient{}, err
 		}
@@ -73,6 +73,7 @@ func (r *OAuthServerRepo) GetClient(ctx context.Context, clientID string) (domai
 		uid := domain.UserID(*createdBy)
 		c.CreatedBy = &uid
 	}
+	c.RestrictChatGPT()
 	return c, nil
 }
 
@@ -197,17 +198,17 @@ func (r *OAuthServerRepo) RevokeRefreshToken(ctx context.Context, tokenHash []by
 func (r *OAuthServerRepo) ListGrantsForUser(ctx context.Context, userID domain.UserID, now time.Time) ([]domain.OAuthGrant, error) {
 	rows, err := r.pool.Query(ctx, `
 		WITH live AS (
-			SELECT client_id, scope, created_at FROM oauth_access_tokens
+			SELECT client_id, scope, created_at, audience FROM oauth_access_tokens
 			 WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > $2
 			UNION ALL
-			SELECT client_id, scope, created_at FROM oauth_refresh_tokens
+			SELECT client_id, scope, created_at, audience FROM oauth_refresh_tokens
 			 WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > $2
 		)
 		SELECT l.client_id, COALESCE(c.name, l.client_id), COALESCE(c.software_id, ''), COALESCE(c.software_version, ''),
-		       array_agg(DISTINCT l.scope), min(l.created_at), max(l.created_at), count(*)
+		       array_agg(DISTINCT l.scope), min(l.created_at), max(l.created_at), count(*), bool_or(l.audience=$3)
 		  FROM live l LEFT JOIN oauth_clients c ON c.client_id = l.client_id
 		 GROUP BY l.client_id, c.name, c.software_id, c.software_version
-		 ORDER BY max(l.created_at) DESC`, userID.UUID(), now)
+		 ORDER BY max(l.created_at) DESC`, userID.UUID(), now, domain.ChatGPTAudience)
 	if err != nil {
 		return nil, fmt.Errorf("list oauth grants: %w", err)
 	}
@@ -219,7 +220,7 @@ func (r *OAuthServerRepo) ListGrantsForUser(ctx context.Context, userID domain.U
 			scopes []string
 			n      int64
 		)
-		if err := rows.Scan(&g.ClientID, &g.ClientName, &g.SoftwareID, &g.SoftwareVersion, &scopes, &g.GrantedAt, &g.LastIssuedAt, &n); err != nil {
+		if err := rows.Scan(&g.ClientID, &g.ClientName, &g.SoftwareID, &g.SoftwareVersion, &scopes, &g.GrantedAt, &g.LastIssuedAt, &n, &g.ChatGPT); err != nil {
 			return nil, fmt.Errorf("scan oauth grant: %w", err)
 		}
 		g.Scopes = mergeScopeStrings(scopes)
@@ -232,7 +233,7 @@ func (r *OAuthServerRepo) ListGrantsForUser(ctx context.Context, userID domain.U
 func (r *OAuthServerRepo) RevokeClientForUser(ctx context.Context, userID domain.UserID, clientID string) (int, error) {
 	var count int
 	err := NewTxManager(r.pool).InTx(ctx, func(ctx context.Context) error {
-		if clientID == domain.ChatGPTClient {
+		if domain.MayBeChatGPT(clientID) {
 			if _, err := r.GetClient(ctx, clientID); err != nil {
 				return err
 			}

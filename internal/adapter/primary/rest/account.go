@@ -258,8 +258,9 @@ func (h *AccountHandlers) listApps(w http.ResponseWriter, r *http.Request) {
 	for _, g := range grants {
 		out = append(out, map[string]any{
 			"client_id": g.ClientID, "client_name": g.ClientName, "software_id": g.SoftwareID,
-			"software_version": g.SoftwareVersion, "scopes": g.Scopes, "active_tokens": g.ActiveTokens,
-			"granted_at": g.GrantedAt.UTC().Format(time.RFC3339), "last_issued_at": g.LastIssuedAt.UTC().Format(time.RFC3339),
+			"software_version": g.SoftwareVersion, "scopes": g.Scopes, "chatgpt": g.ChatGPT,
+			"active_tokens": g.ActiveTokens,
+			"granted_at":    g.GrantedAt.UTC().Format(time.RFC3339), "last_issued_at": g.LastIssuedAt.UTC().Format(time.RFC3339),
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"apps": out})

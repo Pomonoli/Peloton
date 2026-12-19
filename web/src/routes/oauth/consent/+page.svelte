@@ -6,7 +6,7 @@
 	import { page } from '$app/state';
 
 	type ScopeInfo = { scope: string; description: string; write: boolean };
-	type Info = { client_name: string; client_id: string; scopes: ScopeInfo[] };
+	type Info = { chatgpt: boolean; client_name: string; client_id: string; scopes: ScopeInfo[] };
 
 	let loading = $state(true);
 	let error = $state<string | null>(null);
@@ -103,7 +103,7 @@
 				wants access to your {APP_NAME} account. It will be able to:
 			</p>
 
-			{#if info.client_id === 'peloton-chatgpt'}
+			{#if info.chatgpt}
 				<p class="mt-3 text-sm text-zinc-300">
 					{m.chatgpt_consent()}
 					<a

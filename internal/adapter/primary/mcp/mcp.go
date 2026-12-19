@@ -204,7 +204,7 @@ func (s *Server) authToken(r *http.Request) (domain.OAuthAccessToken, bool) {
 	}
 	if r.URL.Path == ChatPath {
 		at, valid := s.Tokens.AccessToken(r.Context(), token, domain.ChatGPTAudience)
-		return at, valid && at.ClientID == domain.ChatGPTClient && at.HasScope(domain.ScopeActivitiesRead)
+		return at, valid && at.Audience == domain.ChatGPTAudience && at.Scope == domain.ScopeActivitiesRead
 	}
 	return s.Tokens.AccessToken(r.Context(), token, domain.OAuthAudienceMCP)
 }
