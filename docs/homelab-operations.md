@@ -11,6 +11,8 @@ docker compose ps -a
 
 ## Update Peloton
 
+For the existing local `peloton:latest` service with automatic migrations enabled, run `git pull --ff-only origin main && bash scripts/deploy-homelab.sh` after reviewing the incoming changes. The script builds directly from committed files using Docker BuildKit, checks the binary revision before cutover, retains the previous image and verifies the running app. It works when Compose has only an image reference. It does not roll back schema changes. The following manual procedure assumes Compose defines a build for the app.
+
 Read the changes between the deployed commit and the new commit, especially the migrations and any new settings. Record the schema version and tag the running image by ID before replacing it. This keeps a local rollback candidate even after `peloton:latest` points to the new build.
 
 ```sh
