@@ -18,3 +18,11 @@ Peloton is an invite-only, self-hosted cycling and running platform for a small 
 - Keep existing migration files and historical data intact. Use forward migrations for schema changes and test against a disposable PostgreSQL instance with TimescaleDB and PostGIS.
 - Use the Makefile and existing targeted tests. Keep generated Go protobuf stubs in sync. Follow Cairn's DCO sign-off convention when committing. [Contributing](CONTRIBUTING.md)
 - Keep credentials and local environment files out of Git. Preserve `LICENSE`, `NOTICE`, `AUTHORS`, the Apache-2.0 API license, and applicable upstream attribution and source obligations.
+
+## Homelab MCP deployment
+
+1. Test and push to Pomonoli/Peloton main. Record the full remote SHA. Probe inspect_source_application(target="peloton", probe=true). Require frozen_service app, image_verified, healthy /readyz and no recovery_required. Save current commit, image ID and origin. For the first legacy baseline compare /api/version to GitHub. Verify database and object storage backups before migrations.
+2. Keep the existing private environment, LAN port 18080 and network. Build only docker/Dockerfile.core. Leave PostgreSQL, MinIO and NATS running. Never start a second stack.
+3. For each action propose_admin_batch with a fresh UUID and one step on target peloton. Check the plan and authorization. Use execute_approved_batch when authorized and poll admin_batch_status with that UUID until complete. Never bypass local approval.
+4. Run app_git_fetch with repository Pomonoli/Peloton, branch main and the full commit. Check staged SHA and recipe. Run app_git_deploy with only that commit. Re-probe and verify current.commit, build, image_verified, container health, unchanged origin, https://peloton.jton.be/readyz and /api/version against the SHA. Check dependent containers.
+5. Check automatic recovery before intervening. Use app_git_rollback with empty parameters for pending recovery or an unhealthy new release with verified previous image. Verify old image, version, readiness and dependencies. Rolling back an image does not revert data or migrations.
