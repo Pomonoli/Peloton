@@ -20,8 +20,8 @@ type BestEffortRepo interface {
 	// not UPSERT and the UNIQUE constraint will trip on duplicates.
 	SaveEfforts(ctx context.Context, efforts []domain.BestEffort) error
 
-	// ListForActivity returns every best_effort for the activity (across
-	// all of its sources), ordered metric → window_value for chart
+	// ListForActivity returns eligible best efforts across the activity's
+	// sources (VAM follows elevation provenance), ordered metric → window_value for chart
 	// rendering.
 	ListForActivity(ctx context.Context, activityID domain.ActivityID) ([]domain.BestEffort, error)
 

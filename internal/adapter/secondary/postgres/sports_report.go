@@ -43,6 +43,7 @@ var reportSQL = map[string]string{
  b.metric,b.window_kind,b.window_value,b.achieved_value,b.ts,a.id::text activity_id
  FROM own a JOIN best_efforts b ON b.activity_id=a.id AND b.user_id=a.user_id AND b.activity_type=a.type
  JOIN activity_sources src ON src.id=b.activity_source_id AND src.activity_id=a.id AND src.user_id=a.user_id AND src.status='active'
+ WHERE ` + elevationEffortSourceSQL("b.") + `
  ORDER BY b.metric,b.window_kind,b.window_value,CASE WHEN b.metric='pace' THEN b.achieved_value ELSE -b.achieved_value END,b.ts,b.id`,
 	"segments": `SELECT e.segment_id::text,a.id::text activity_id,e.start_time,e.elapsed_s,e.moving_s,e.avg_heart_rate_bpm,e.avg_speed_mps,e.avg_power_w
  FROM own a JOIN segment_efforts e ON e.activity_id=a.id AND e.user_id=a.user_id
