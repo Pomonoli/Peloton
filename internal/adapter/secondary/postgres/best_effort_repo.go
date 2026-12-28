@@ -248,7 +248,8 @@ func scanBestEffortRow(row rowScanner) (domain.BestEffort, error) {
 // ListBestEffortHistory returns the user's value for one best-effort bucket
 // (metric + window_kind + window_value) across every activity — the
 // progression series. When an activity has the bucket on multiple sources, the
-// better value wins (min for pace, max otherwise). Sorted chronologically.
+// better eligible value wins (min for pace, max otherwise). VAM follows the
+// merged elevation source. Sorted chronologically.
 func (r *BestEffortRepo) ListBestEffortHistory(
 	ctx context.Context,
 	userID domain.UserID,
@@ -315,11 +316,19 @@ const canonicalPerformanceSourceSQL = `src.status <> 'detached' AND (src.provide
 // became the primary stream. An eligible alternate recording can still rank.
 const competitiveSourceSQL = canonicalPerformanceSourceSQL + ` AND src.provider <> '` + domain.DerivedActivityProvider + `'`
 
+// elevationEffortSourceSQL uses the same elevation source as the merged
+// activity summary. Keep legacy/stream-only activities without elevation
+// provenance eligible, and never restrict other metrics (e.g. watch HR).
+func elevationEffortSourceSQL(e string) string {
+	return `(` + e + `metric <> 'vam' OR a.merge_provenance->>'elevation' IS NULL
+		OR ` + e + `activity_source_id::text = a.merge_provenance->>'elevation')`
+}
+
 // canonicalEffortSourceSQL also excludes stale or detached efforts.
 func canonicalEffortSourceSQL(e string) string {
 	return `EXISTS (SELECT 1 FROM activity_sources src
 		WHERE src.id = ` + e + `activity_source_id AND src.activity_id = a.id
-		  AND ` + competitiveSourceSQL + `)`
+		  AND ` + competitiveSourceSQL + `) AND ` + elevationEffortSourceSQL(e)
 }
 
 const recordDistanceSQL = "(b.window_kind <> 'distance' OR (b.window_value NOT IN (1610, 21100, 42200) AND (b.activity_type = 'run' OR b.window_value NOT IN (400, 1609, 21097, 42195))))"

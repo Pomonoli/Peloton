@@ -12,7 +12,7 @@ import (
 
 const comparisonRidesSQL = `
 	WITH rides AS (
-		SELECT a.id, a.user_id, a.primary_stream_source_id, a.provider_restricted
+		SELECT a.id, a.user_id, a.primary_stream_source_id, a.provider_restricted, a.merge_provenance
 		FROM activities a
 		WHERE a.user_id IN ($1, $2) AND a.type = $4 AND a.deleted_at IS NULL AND ` + cyclingActivitySQL + `
 			AND ((NOT a.hidden_by_admin AND NOT a.provider_restricted) OR a.user_id = $3)
@@ -78,7 +78,7 @@ func (r *BestEffortRepo) ListComparisonRecords(ctx context.Context, viewer, firs
 		JOIN activity_sources src ON src.id = b.activity_source_id AND src.activity_id = a.id
 		WHERE b.user_id IN ($1, $2) AND b.activity_type = $4
 			AND `+competitiveSourceSQL+`
-			AND `+recordVariantSQL(ctx)+` AND `+recordDistanceSQL+` AND `+validRecordSQL+`
+			AND `+elevationEffortSourceSQL("b.")+` AND `+recordVariantSQL(ctx)+` AND `+recordDistanceSQL+` AND `+validRecordSQL+`
 			AND ((b.metric = 'pace' AND b.window_kind = 'distance')
 				OR (b.metric <> 'pace' AND b.window_kind = 'duration'))
 		ORDER BY b.user_id, b.metric, b.window_kind, b.window_value,
