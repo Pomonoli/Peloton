@@ -44,7 +44,25 @@ func (g *garminRideIngester) Existing(ctx context.Context, user domain.UserID, i
 	if errors.Is(err, domain.ErrNotFound) {
 		return false, false, g.checkRemoved(ctx, user, id)
 	}
-	return err == nil, source.Parsed.HasStream, err
+	if err != nil {
+		return false, false, err
+	}
+	if g.app.ReclusterBucket != nil {
+		merged, err := g.app.ReclusterBucket.RecheckGarminRide(ctx, source)
+		if err != nil {
+			return false, false, err
+		}
+		if merged && g.app.Pipeline != nil {
+			source, err = g.app.Activities.GetSource(ctx, source.ID)
+			if err != nil {
+				return false, false, err
+			}
+			if _, err := g.app.Pipeline.Remerge(ctx, source.ActivityID); err != nil {
+				return false, false, err
+			}
+		}
+	}
+	return true, source.Parsed.HasStream, nil
 }
 
 func (g *garminRideIngester) IngestRide(ctx context.Context, sync domain.GarminSync, ride domain.GarminActivity, file port.UploadInput) (bool, error) {

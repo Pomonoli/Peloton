@@ -5,7 +5,8 @@ import (
 )
 
 // Clustering: score all pairs in a bucket, group via constrained union-find.
-// must-link unioned first; cannot-link and the ≤1-per-provider rule block
+// must-link unioned first; cannot-link and the ≤1-per-provider rule (with
+// a strict exception for simultaneous Garmin rides) block
 // unions; scored edges applied best-first. Deterministic (ID-ordered).
 
 // Record is one bucket source record: stable ID + scoring features.
@@ -15,8 +16,9 @@ type Record struct {
 	// at most one source per pool: two pools of one provider (docs/adr/0006)
 	// may both feed an activity, two imports by one pool may not. Empty
 	// means the provider alone is the identity.
-	Pool  string
-	Route RideRoute
+	Pool        string
+	Route       RideRoute
+	GarminRoute TimedRideRoute
 	SourceFeatures
 }
 
@@ -150,7 +152,9 @@ func clusterScoredEdges(recs []Record, opt Options, forbidden map[[2]string]stru
 		for j := i + 1; j < len(recs); j++ {
 			a, b := recs[i], recs[j]
 			s, gated := Score(a.SourceFeatures, b.SourceFeatures, opt.Weights)
-			if RideImportPair(a, b) {
+			if sameGarminRideMatch(a, b) {
+				s, gated = 1, false
+			} else if RideImportPair(a, b) {
 				s, gated = rideImportScore(a, b, opt.Weights)
 				if gated {
 					forbidden[[2]string{a.ID, b.ID}] = struct{}{}
@@ -170,6 +174,10 @@ func clusterScoredEdges(recs []Record, opt Options, forbidden map[[2]string]stru
 func clusterApplyEdges(uf *unionFind, recs []Record, edges []clusterEdge, forbidden map[[2]string]struct{}) (map[int]float64, []Conflict) {
 	minEdge := map[int]float64{}
 	var conflicts []Conflict
+	byID := make(map[string]Record, len(recs))
+	for _, r := range recs {
+		byID[r.ID] = r
+	}
 
 	for _, e := range edges {
 		ra, rb := uf.find(e.a), uf.find(e.b)
@@ -180,7 +188,7 @@ func clusterApplyEdges(uf *unionFind, recs []Record, edges []clusterEdge, forbid
 		if uf.conflictingPelotonSport(ra, rb) || uf.violatesForbidden(ra, rb, forbidden) {
 			continue
 		}
-		if uf.shareProvider(ra, rb) {
+		if uf.shareProvider(ra, rb) && !garminPoolCompatible(uf.recIDs[ra], uf.recIDs[rb], byID) {
 			conflicts = append(conflicts, Conflict{
 				AID: recs[e.a].ID, BID: recs[e.b].ID, Provider: recs[e.a].Provider, Score: e.score,
 			})

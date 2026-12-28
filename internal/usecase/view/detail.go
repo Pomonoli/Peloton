@@ -254,7 +254,16 @@ func (d *Details) MergedStream(ctx context.Context, act domain.Activity) (stream
 	if len(streams) == 0 {
 		return streamalign.MergedStream{}, false, nil
 	}
-	merged := streamalign.Build(streams, streamalign.PreferredWinners(independent, streams), streamalign.Options{})
+	winners := streamalign.PreferredWinners(independent, streams)
+	primary, combinedGarmin := garminPrimaryStream(act, sources, streams)
+	if combinedGarmin {
+		preferGarminMotion(winners, primary, streams)
+	}
+	merged := streamalign.Build(streams, winners, streamalign.Options{})
+	if combinedGarmin {
+		// A watch left running after the ride must not extend the route chart.
+		trimGarminGrid(&merged, primary)
+	}
 	if act.PrimaryStreamSourceID != nil {
 		if st, ok := streams[*act.PrimaryStreamSourceID]; ok {
 			merged.PrimaryStart = st.Samples[0].Timestamp
