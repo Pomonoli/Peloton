@@ -246,7 +246,7 @@ func (uc *ReclusterBucket) loadRideRoutes(ctx context.Context, records []dmatch.
 	for i, a := range records {
 		for j := i + 1; j < len(records); j++ {
 			b := records[j]
-			if !dmatch.RideImportPair(a, b) || !dmatch.RideImportCandidate(a, b) {
+			if !dmatch.SameGarminRideCandidate(a, b) && (!dmatch.RideImportPair(a, b) || !dmatch.RideImportCandidate(a, b)) {
 				continue
 			}
 			if err := uc.loadPairRoutes(ctx, records, loaded, i, j); err != nil {
@@ -255,6 +255,42 @@ func (uc *ReclusterBucket) loadRideRoutes(ctx context.Context, records []dmatch.
 		}
 	}
 	return nil
+}
+
+// RecheckGarminRide rechecks existing recordings on the next sync, but only
+// when a distinct nearby Garmin activity is a plausible duplicate.
+func (uc *ReclusterBucket) RecheckGarminRide(ctx context.Context, source domain.ActivitySource) (bool, error) {
+	if source.Provider != "garmin" || source.Parsed.Type != domain.ActivityTypeRide || uc.streams == nil {
+		return false, nil
+	}
+	start := source.Parsed.StartTime
+	records, err := uc.activities.ListSourceRecordsInBucket(ctx, source.UserID, start.Add(-31*time.Second), start.Add(31*time.Second))
+	if err != nil {
+		return false, err
+	}
+	var current *domain.SourceMatchRecord
+	for i := range records {
+		if records[i].SourceID == source.ID {
+			current = &records[i]
+			break
+		}
+	}
+	if current == nil {
+		return false, nil
+	}
+	asRecord := func(r domain.SourceMatchRecord) dmatch.Record {
+		return dmatch.Record{ID: r.SourceID.String(), Pool: r.SourceWorkerName, SourceFeatures: dmatch.SourceFeatures{
+			Provider: r.Provider, SportClass: r.SportClass, StartUTC: r.StartUTC,
+			DistanceM: derefF(r.DistanceM), MovingS: r.MovingS, ElapsedS: r.ElapsedS,
+		}}
+	}
+	for _, r := range records {
+		if r.ActivityID != current.ActivityID && dmatch.SameGarminRideCandidate(asRecord(*current), asRecord(r)) {
+			result, err := uc.Execute(ctx, Input{UserID: source.UserID, Around: start})
+			return len(result.SoftDeleted) > 0, err
+		}
+	}
+	return false, nil
 }
 
 // ReasonSamePoolConflict tags a suspected_duplicate recorded by the matcher.
@@ -452,6 +488,9 @@ func (uc *ReclusterBucket) loadPairRoutes(ctx context.Context, records []dmatch.
 			return fmt.Errorf("load route for matching %s: %w", sid, err)
 		}
 		records[k].Route = dmatch.RideRouteFromStream(stream.Samples)
+		if records[k].Provider == "garmin" {
+			records[k].GarminRoute = dmatch.TimedRideRouteFromStream(stream.Samples)
+		}
 		loaded[k] = true
 	}
 	return nil

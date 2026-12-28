@@ -167,6 +167,19 @@ func (uc *RecomputeActivityFromSources) recomputeInTx(ctx context.Context, id do
 		return fmt.Errorf("merge: %w", err)
 	}
 
+	// Same-pool Garmin recordings can complement one another. Prefer the
+	// more detailed GPS recording for motion fields, but keep sensor data
+	// from the existing per-field cascade and never overwrite manual pins.
+	preferred, err := garminMotionOverrides(newSummaryStreamReader(ctx, uc.Streams), merged, canonical, overrides)
+	if err != nil {
+		return err
+	}
+	if preferred != nil {
+		merged, err = domain.MergeWithOverrides(id, canonical, resolver, preferred, uc.now())
+		if err != nil {
+			return fmt.Errorf("merge Garmin motion source: %w", err)
+		}
+	}
 	merged.ProviderRestricted = restricted
 	var prevPtr *domain.Activity
 	if prevExists && prev.ProviderRestricted == restricted {
